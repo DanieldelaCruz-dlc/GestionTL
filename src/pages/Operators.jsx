@@ -59,6 +59,23 @@ export function getFlag(countryName) {
   return COUNTRY_FLAGS[clean] || '🌎';
 }
 
+// Convierte Unix Timestamp (segundos) a formato DD-MM-AA
+function formatUnixToDDMMYY(unixValue) {
+  const cleaned = String(unixValue ?? '').trim();
+  if (!cleaned || cleaned === '-' || isNaN(Number(cleaned))) {
+    return '-';
+  }
+  const num = Number(cleaned);
+  if (num <= 0) return '-';
+
+  const date = new Date(num * 1000);
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const year = String(date.getUTCFullYear()).slice(-2);
+
+  return `${day}-${month}-${year}`;
+}
+
 // Formatea el Estatus y Sub Status para mostrar en la columna ESTATUS
 function formatOrderStatusLabel(rec) {
   if (rec.category === 'approve') {
@@ -338,7 +355,6 @@ export default function Operators({
         if (prioA !== prioB) {
           return opOrderSortDir === 'asc' ? prioA - prioB : prioB - prioA;
         }
-        // Dentro del mismo estado (ej. todas las ventas), ordenar de la más reciente a la más antigua
         const idA = parseInt(String(a.orderNumber || '').replace(/[^\d]/g, ''), 10) || 0;
         const idB = parseInt(String(b.orderNumber || '').replace(/[^\d]/g, ''), 10) || 0;
         return idB - idA;
@@ -353,7 +369,6 @@ export default function Operators({
       }
 
       if (opOrderSortField === 'orderNumber') {
-        // Mantenemos primero Ventas -> Rechazos -> Trash y dentro de cada bloque ordenamos por N° de Orden
         if (prioA !== prioB) return prioA - prioB;
         const numA = parseInt(String(a.orderNumber || '').replace(/[^\d]/g, ''), 10) || 0;
         const numB = parseInt(String(b.orderNumber || '').replace(/[^\d]/g, ''), 10) || 0;
@@ -541,7 +556,6 @@ export default function Operators({
             </strong>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', fontSize: '12px' }}>
-              {/* Botón para mostrar/ocultar la columna Comentario */}
               <button
                 type="button"
                 className={`gtl-btn-secondary ${showCommentCol ? 'active' : ''}`}
@@ -673,12 +687,21 @@ export default function Operators({
               <thead>
                 <tr>
                   <th style={{ width: '55px', textAlign: 'center' }}>N°</th>
-                  <th>ID</th>
-                  <th>PAÍS</th>
-                  {showCommentCol && <th>COMENTARIO</th>}
-                  <th>PRODUCTO</th>
-                  <th>ESTATUS</th>
-                  <th>CHECK (USD)</th>
+                  <th style={{ textAlign: 'center' }}>ID</th>
+                  <th style={{ textAlign: 'center' }}>PAÍS</th>
+                  {showCommentCol && <th style={{ textAlign: 'center' }}>COMENTARIO</th>}
+                  <th style={{ textAlign: 'center', padding: 0, minWidth: '155px' }}>
+                    <div style={{ padding: '6px 8px', borderBottom: '1px solid var(--border-color)' }}>
+                      FECHA DE ENTREGA
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', fontSize: '11px' }}>
+                      <span style={{ padding: '4px 6px', borderRight: '1px solid var(--border-color)' }}>TO</span>
+                      <span style={{ padding: '4px 6px' }}>FROM</span>
+                    </div>
+                  </th>
+                  <th style={{ textAlign: 'center' }}>PRODUCTO</th>
+                  <th style={{ textAlign: 'center' }}>ESTATUS</th>
+                  <th style={{ textAlign: 'center' }}>CHECK (USD)</th>
                 </tr>
               </thead>
               <tbody>
@@ -688,13 +711,18 @@ export default function Operators({
                   const selectedMode = rowOrderActions[rowKey] || defaultOrderAction;
                   const statusLabel = formatOrderStatusLabel(rec);
 
+                  // Validación de coincidencia de fechas TO y FROM
+                  const toFormatted = formatUnixToDDMMYY(rec.to);
+                  const fromFormatted = formatUnixToDDMMYY(rec.from);
+                  const isDateMismatch = toFormatted !== fromFormatted;
+
                   return (
                     <tr key={rowKey}>
                       <td style={{ textAlign: 'center', fontWeight: 800, color: 'var(--text-muted)' }}>
                         {idx + 1}
                       </td>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <td style={{ textAlign: 'center' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px', flexWrap: 'wrap' }}>
                           <button
                             type="button"
                             onClick={() => open2wCallOrder(orderId, selectedMode)}
@@ -747,11 +775,10 @@ export default function Operators({
                           </select>
                         </div>
                       </td>
-                      <td style={{ whiteSpace: 'nowrap' }}>
+                      <td style={{ whiteSpace: 'nowrap', textAlign: 'center' }}>
                         {getFlag(rec.country)} {rec.country}
                       </td>
 
-                      {/* Columna opcional de Comentario (entre PAÍS y PRODUCTO) */}
                       {showCommentCol && (
                         <td
                           style={{
@@ -762,11 +789,45 @@ export default function Operators({
                             color: 'var(--text-primary)',
                             whiteSpace: 'normal',
                             wordBreak: 'break-word',
+                            textAlign: 'center',
                           }}
                         >
                           {rec.comment || <span style={{ color: 'var(--text-muted)' }}>Sin comentario</span>}
                         </td>
                       )}
+
+                      {/* Celda de fecha: se pinta en rojo si TO y FROM no coinciden */}
+                      <td
+                        style={{
+                          padding: 0,
+                          fontSize: '12px',
+                          whiteSpace: 'nowrap',
+                          background: isDateMismatch ? 'var(--badge-red-bg)' : 'transparent',
+                          color: isDateMismatch ? 'var(--badge-red-text)' : 'inherit',
+                          fontWeight: isDateMismatch ? 700 : 400,
+                        }}
+                        title={
+                          isDateMismatch
+                            ? `⚠️ Error: La fecha TO (${toFormatted}) no coincide con FROM (${fromFormatted})`
+                            : ''
+                        }
+                      >
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', textAlign: 'center' }}>
+                          <span
+                            style={{
+                              padding: '8px 6px',
+                              borderRight: `1px solid ${
+                                isDateMismatch ? 'var(--badge-red-text)' : 'var(--border-color)'
+                              }`,
+                            }}
+                          >
+                            {toFormatted}
+                          </span>
+                          <span style={{ padding: '8px 6px' }}>
+                            {fromFormatted}
+                          </span>
+                        </div>
+                      </td>
 
                       <td
                         style={{
@@ -774,14 +835,14 @@ export default function Operators({
                           whiteSpace: 'nowrap',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
+                          textAlign: 'center',
                         }}
                         title={rec.products}
                       >
                         {rec.products || '-'}
                       </td>
 
-                      {/* Columna ESTATUS: Muestra APPROVE para ventas, y el Sub Status traducido para REJECT / TRASH */}
-                      <td>
+                      <td style={{ textAlign: 'center' }}>
                         <span
                           className={`gtl-badge ${
                             rec.category === 'approve'
@@ -795,23 +856,22 @@ export default function Operators({
                         </span>
                       </td>
 
-                      <td className="gtl-check-cell">
+                      <td className="gtl-check-cell" style={{ textAlign: 'center' }}>
                         ${rec.category === 'approve' ? rec.priceUsd.toFixed(2) : '0.00'}
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
-              {/* Fila de conteo final de las órdenes mostradas */}
               <tfoot>
                 <tr>
-                  <td colSpan={showCommentCol ? 4 : 3}>
+                  <td colSpan={showCommentCol ? 5 : 4} style={{ textAlign: 'center' }}>
                     TOTAL ÓRDENES MOSTRADAS: {shownCounts.total}
                   </td>
-                  <td colSpan={2}>
+                  <td colSpan={2} style={{ textAlign: 'center' }}>
                     🟢 Ventas: {shownCounts.ventas} &nbsp;|&nbsp; 🔴 Rechazos: {shownCounts.rechazos} &nbsp;|&nbsp; 🟤 Trash: {shownCounts.trash}
                   </td>
-                  <td className="gtl-check-cell">
+                  <td className="gtl-check-cell" style={{ textAlign: 'center' }}>
                     ${shownAvgCheckUsd.toFixed(2)}
                   </td>
                 </tr>
@@ -824,7 +884,7 @@ export default function Operators({
   }
 
   // ====================================================================
-  // RENDERIZADO 2: VISTA GENERAL DE OPERADORES
+  // RENDERIZADO 2: VISTA GENERAL DE OPERADORES (SIN COLUMNA DE FECHA)
   // ====================================================================
   return (
     <>
@@ -995,16 +1055,16 @@ export default function Operators({
           <table className="gtl-table">
             <thead>
               <tr>
-                <th>Team Leader</th>
-                <th>Operador</th>
-                <th>Usuario</th>
-                <th>País</th>
-                <th>Leads</th>
-                <th>Approve (Ventas)</th>
-                <th>% Aprob.</th>
-                <th>Reject (Rechazos)</th>
-                <th>Trash</th>
-                <th>Check (USD)</th>
+                <th style={{ textAlign: 'center' }}>Team Leader</th>
+                <th style={{ textAlign: 'center' }}>Operador</th>
+                <th style={{ textAlign: 'center' }}>Usuario</th>
+                <th style={{ textAlign: 'center' }}>País</th>
+                <th style={{ textAlign: 'center' }}>Leads</th>
+                <th style={{ textAlign: 'center' }}>Approve (Ventas)</th>
+                <th style={{ textAlign: 'center' }}>% Aprob.</th>
+                <th style={{ textAlign: 'center' }}>Reject (Rechazos)</th>
+                <th style={{ textAlign: 'center' }}>Trash</th>
+                <th style={{ textAlign: 'center' }}>Check (USD)</th>
               </tr>
             </thead>
             <tbody>
@@ -1020,19 +1080,34 @@ export default function Operators({
                   <td
                     style={{
                       fontWeight: 700,
+                      textAlign: 'center',
                       color: row.teamLeader === 'Sin asignar' ? 'var(--badge-red-text)' : 'var(--text-primary)',
                     }}
                   >
                     {row.teamLeader}
                   </td>
-                  <td style={{ fontWeight: 700, textDecoration: 'underline', textDecorationColor: 'var(--accent-Warm)' }}>
+                  <td
+                    style={{
+                      fontWeight: 700,
+                      textAlign: 'center',
+                      textDecoration: 'underline',
+                      textDecorationColor: 'var(--accent-Warm)',
+                    }}
+                  >
                     {row.operador}
                   </td>
-                  <td style={{ fontFamily: 'monospace', fontSize: '12px', color: 'var(--text-secondary)' }}>
+                  <td
+                    style={{
+                      fontFamily: 'monospace',
+                      fontSize: '12px',
+                      textAlign: 'center',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
                     {row.usuario}
                   </td>
-                  <td>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center' }}>
+                  <td style={{ textAlign: 'center' }}>
+                    <div style={{ display: 'inline-flex', flexWrap: 'wrap', justifyContent: 'center', gap: '4px', alignItems: 'center' }}>
                       {(row.countries && row.countries.length > 0 ? row.countries : [row.country]).map((c) => (
                         <span
                           key={c}
@@ -1054,11 +1129,11 @@ export default function Operators({
                       ))}
                     </div>
                   </td>
-                  <td style={{ fontWeight: 600 }}>{row.leads}</td>
-                  <td>
+                  <td style={{ fontWeight: 600, textAlign: 'center' }}>{row.leads}</td>
+                  <td style={{ textAlign: 'center' }}>
                     <span className="gtl-badge gtl-badge-green">{row.ventas}</span>
                   </td>
-                  <td>
+                  <td style={{ textAlign: 'center' }}>
                     <span
                       className={`gtl-badge ${
                         row.approvalPct >= 30
@@ -1071,7 +1146,7 @@ export default function Operators({
                       {row.approvalPct.toFixed(1)}%
                     </span>
                   </td>
-                  <td>
+                  <td style={{ textAlign: 'center' }}>
                     {row.rechazos > 0 ? (
                       <span className="gtl-badge gtl-badge-red">
                         {row.rechazos} ({row.rejectPct.toFixed(0)}%)
@@ -1080,7 +1155,7 @@ export default function Operators({
                       <span style={{ color: 'var(--text-muted)' }}>0 (0%)</span>
                     )}
                   </td>
-                  <td>
+                  <td style={{ textAlign: 'center' }}>
                     {row.trash > 0 ? (
                       <span className="gtl-badge gtl-badge-amber">
                         {row.trash} ({row.trashPct.toFixed(0)}%)
@@ -1089,23 +1164,29 @@ export default function Operators({
                       <span style={{ color: 'var(--text-muted)' }}>0 (0%)</span>
                     )}
                   </td>
-                  <td className="gtl-check-cell">${row.checkUsd.toFixed(2)}</td>
+                  <td className="gtl-check-cell" style={{ textAlign: 'center' }}>
+                    ${row.checkUsd.toFixed(2)}
+                  </td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
               <tr>
-                <td colSpan={4}>GRAND TOTAL ({operatorStats.length} Operadores)</td>
-                <td>{viewTotals.leads}</td>
-                <td>{viewTotals.ventas}</td>
-                <td>{viewTotals.approvalPct.toFixed(1)}%</td>
-                <td>
+                <td colSpan={4} style={{ textAlign: 'center' }}>
+                  GRAND TOTAL ({operatorStats.length} Operadores)
+                </td>
+                <td style={{ textAlign: 'center' }}>{viewTotals.leads}</td>
+                <td style={{ textAlign: 'center' }}>{viewTotals.ventas}</td>
+                <td style={{ textAlign: 'center' }}>{viewTotals.approvalPct.toFixed(1)}%</td>
+                <td style={{ textAlign: 'center' }}>
                   {viewTotals.rechazos} ({viewTotals.rejectPct.toFixed(0)}%)
                 </td>
-                <td>
+                <td style={{ textAlign: 'center' }}>
                   {viewTotals.trash} ({viewTotals.trashPct.toFixed(0)}%)
                 </td>
-                <td className="gtl-check-cell">${viewTotals.checkUsd.toFixed(2)}</td>
+                <td className="gtl-check-cell" style={{ textAlign: 'center' }}>
+                  ${viewTotals.checkUsd.toFixed(2)}
+                </td>
               </tr>
             </tfoot>
           </table>

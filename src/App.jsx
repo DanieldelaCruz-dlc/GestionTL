@@ -332,6 +332,10 @@ export default function App() {
       const products = getRowValue(row, ['Products', 'Product lead', 'Producto']);
       const comment = String(getRowValue(row, ['Comment', 'Comentario', 'Comentarios', 'Observacion']) || '').trim();
 
+      // ✅ Columnas de fecha de entrega (Unix Timestamp) desde BD1
+      const to = getRowValue(row, ['to', 'To', 'TO']);
+      const from = getRowValue(row, ['from', 'From', 'FROM']);
+
       return {
         usuario,
         operador: info ? info.operador : usuario,
@@ -346,6 +350,8 @@ export default function App() {
         dateCrm,
         products,
         comment,
+        to,
+        from,
       };
     });
   }, [bd1Data, operatorDirectory, countryRates]);
