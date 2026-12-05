@@ -4,7 +4,7 @@ import Operators, { getFlag } from './pages/Operators';
 import './App.css';
 
 const DEFAULT_SHEET_URL =
-  'https://docs.google.com/spreadsheets/d/1RLIyRwIuMcqxDhictdn4U30bYNNaLa1LdszB4PILV-U/edit?gid=958277312#gid=958277312';
+  'https://docs.google.com/spreadsheets/d/1r586X_ibh0v3q79aaRBGsysxL8ibishyHgKvHZ0fz3A/edit?gid=1144886370#gid=1144886370';
 
 const DEFAULT_RATES = {
   CHILE: 980.39,
