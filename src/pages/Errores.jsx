@@ -27,20 +27,21 @@ import {
   Cell,
 } from 'recharts';
 import OrderIdButton from '../components/OrderIdButton';
+import { parseErrorDate } from '../utils/dateUtils';
 
 const MONTHS = [
-  { value: 1, label: 'ENERO' },
-  { value: 2, label: 'FEBRERO' },
-  { value: 3, label: 'MARZO' },
-  { value: 4, label: 'ABRIL' },
-  { value: 5, label: 'MAYO' },
-  { value: 6, label: 'JUNIO' },
-  { value: 7, label: 'JULIO' },
-  { value: 8, label: 'AGOSTO' },
-  { value: 9, label: 'SEPTIEMBRE' },
-  { value: 10, label: 'OCTUBRE' },
-  { value: 11, label: 'NOVIEMBRE' },
-  { value: 12, label: 'DICIEMBRE' },
+  { value: 0, label: 'ENERO' },
+  { value: 1, label: 'FEBRERO' },
+  { value: 2, label: 'MARZO' },
+  { value: 3, label: 'ABRIL' },
+  { value: 4, label: 'MAYO' },
+  { value: 5, label: 'JUNIO' },
+  { value: 6, label: 'JULIO' },
+  { value: 7, label: 'AGOSTO' },
+  { value: 8, label: 'SEPTIEMBRE' },
+  { value: 9, label: 'OCTUBRE' },
+  { value: 10, label: 'NOVIEMBRE' },
+  { value: 11, label: 'DICIEMBRE' },
 ];
 
 const DONUT_COLORS = [
@@ -50,7 +51,16 @@ const DONUT_COLORS = [
   '#3B82F6',
   '#10B981',
   '#8B5CF6',
-  '#64748B',
+  '#EC4899',
+  '#14B8A6',
+  '#F97316',
+  '#6366F1',
+  '#84CC16',
+  '#EAB308',
+  '#0EA5E9',
+  '#D946EF',
+  '#22C55E',
+  '#EF4444',
 ];
 
 const ETAPA_BADGE_COLORS = [
@@ -103,7 +113,7 @@ export default function Errores({
   userRole = 'operador',
   onOpenOperatorProfile,
 }) {
-  const [selectedMonth, setSelectedMonth] = useState(() => new Date().getMonth() + 1);
+  const [selectedMonth, setSelectedMonth] = useState(() => new Date().getMonth());
   const [selectedYear, setSelectedYear] = useState(() => new Date().getFullYear());
   const [activeSubView, setActiveSubView] = useState('resumenTL'); // 'resumenTL' | 'operadores' | 'parametros'
 
@@ -146,9 +156,14 @@ export default function Errores({
   // Fallos del mes y año seleccionado (solo operadores activos en BD2 si BD2 está cargada)
   const monthFallos = useMemo(() => {
     const hasBd2 = activeOperatorCodesSet.size > 0;
+    const targetMonth0Based = Number(selectedMonth);
+    const targetYear = Number(selectedYear);
     return fallosRecords.filter((f) => {
-      if (f.month && Number(f.month) !== Number(selectedMonth)) return false;
-      if (f.year && Number(f.year) !== Number(selectedYear)) return false;
+      const parsed =
+        f.parsedDate || parseErrorDate(f.rawFecha || f.fecha || f.formattedDate);
+      if (!parsed) return false;
+      if (parsed.month !== targetMonth0Based) return false;
+      if (parsed.year !== targetYear) return false;
       if (hasBd2) {
         const code = String(f.usuario || '').trim().toUpperCase();
         if (!activeOperatorCodesSet.has(code)) return false;
@@ -352,7 +367,7 @@ export default function Errores({
     }
   };
 
-  // Top 6 operadores + "Otros" para Donut limpio
+  // Todos los operadores con errores (>0) con su nombre real (sin agrupar en "Otros")
   const { donutData, donutTotal } = useMemo(() => {
     const sortedErrors = [...operatorRanking]
       .filter((o) => o.totalFallos > 0)
@@ -361,30 +376,49 @@ export default function Errores({
     const total = sortedErrors.reduce((s, o) => s + o.totalFallos, 0);
     if (total === 0) return { donutData: [], donutTotal: 0 };
 
-    const slices = sortedErrors.slice(0, 6).map((o) => ({
+    const slices = sortedErrors.map((o) => ({
       name: o.operador,
       usuario: o.usuario,
       value: o.totalFallos,
       pct: (o.totalFallos / total) * 100,
     }));
 
-    const othersSum = sortedErrors.slice(6).reduce((s, o) => s + o.totalFallos, 0);
-    if (othersSum > 0) {
-      slices.push({
-        name: 'Otros',
-        usuario: null,
-        value: othersSum,
-        pct: (othersSum / total) * 100,
-      });
-    }
-
     return { donutData: slices, donutTotal: total };
   }, [operatorRanking]);
 
   const selectedOpDetail = useMemo(() => {
     if (!selectedOpCode) return null;
-    return operatorRanking.find((o) => o.usuario === selectedOpCode) || null;
+    const found = operatorRanking.find((o) => o.usuario === selectedOpCode);
+    if (!found) return null;
+    return {
+      ...found,
+      orders: [...found.orders].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)),
+    };
   }, [selectedOpCode, operatorRanking]);
+
+  // KPIs mostrados: en Operadores respetan estrictamente el filtro activo (TL + búsqueda + mes)
+  const displayedKpis = useMemo(() => {
+    if (activeSubView === 'operadores') {
+      const sums = operatorRanking.reduce(
+        (acc, op) => {
+          acc.auditoria += op.auditoria;
+          acc.tipificacion += op.tipificacion;
+          acc.verificacion += op.verificacion;
+          acc.total += op.totalFallos;
+          return acc;
+        },
+        { total: 0, auditoria: 0, tipificacion: 0, verificacion: 0 }
+      );
+      return {
+        ...sums,
+        scopeLabel: selectedTL !== 'Todos' ? selectedTL : monthLabel,
+      };
+    }
+    return {
+      ...globalKpis,
+      scopeLabel: monthLabel,
+    };
+  }, [activeSubView, operatorRanking, selectedTL, monthLabel, globalKpis]);
 
   // =========================================================================
   // SUBVISTA 3: PARÁMETROS
@@ -526,30 +560,30 @@ export default function Errores({
           </div>
         </div>
 
-        {/* 4 TARJETAS KPI GLOBALES COMPACTAS */}
+        {/* 4 TARJETAS KPI COMPACTAS (RESPETAN FILTRO ACTIVO) */}
         <div className="gtl-kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))' }}>
           <div className="gtl-kpi-card" style={{ padding: '12px 14px' }}>
-            <div className="gtl-kpi-label">Total Fallos ({monthLabel})</div>
+            <div className="gtl-kpi-label">Total Fallos ({displayedKpis.scopeLabel})</div>
             <div className="gtl-kpi-value" style={{ fontSize: '24px', color: 'var(--badge-red-text)' }}>
-              {globalKpis.total}
+              {displayedKpis.total}
             </div>
           </div>
           <div className="gtl-kpi-card" style={{ padding: '12px 14px' }}>
             <div className="gtl-kpi-label">Auditoría</div>
             <div className="gtl-kpi-value" style={{ fontSize: '24px', color: '#60A5FA' }}>
-              {globalKpis.auditoria}
+              {displayedKpis.auditoria}
             </div>
           </div>
           <div className="gtl-kpi-card" style={{ padding: '12px 14px' }}>
             <div className="gtl-kpi-label">Tipificación</div>
             <div className="gtl-kpi-value" style={{ fontSize: '24px', color: '#FB7185' }}>
-              {globalKpis.tipificacion}
+              {displayedKpis.tipificacion}
             </div>
           </div>
           <div className="gtl-kpi-card" style={{ padding: '12px 14px' }}>
             <div className="gtl-kpi-label">Verificación</div>
             <div className="gtl-kpi-value" style={{ fontSize: '24px', color: '#FBBF24' }}>
-              {globalKpis.verificacion}
+              {displayedKpis.verificacion}
             </div>
           </div>
         </div>
@@ -578,51 +612,57 @@ export default function Errores({
                 </span>
               </div>
 
-              <div className="gtl-table-scroll-20">
-                <table className="gtl-table">
+              <div style={{ overflowX: 'auto' }}>
+                <table className="gtl-table" style={{ tableLayout: 'auto' }}>
                   <thead>
                     <tr>
                       <th
-                        style={{ textAlign: 'left', cursor: 'pointer' }}
+                        style={{ textAlign: 'left', cursor: 'pointer', minWidth: '155px', padding: '10px 8px' }}
                         onClick={() => handleTlSort('teamLeader')}
                       >
                         Team Leader {renderSortIcon(tlSortField, 'teamLeader', tlSortDir)}
                       </th>
                       <th
-                        style={{ textAlign: 'center', cursor: 'pointer' }}
+                        title="Fallos de Auditoría"
+                        style={{ textAlign: 'center', cursor: 'pointer', width: '78px', padding: '10px 8px' }}
                         onClick={() => handleTlSort('auditoria')}
                       >
-                        Fallos de Auditoría {renderSortIcon(tlSortField, 'auditoria', tlSortDir)}
+                        Auditoría {renderSortIcon(tlSortField, 'auditoria', tlSortDir)}
                       </th>
                       <th
-                        style={{ textAlign: 'center', cursor: 'pointer' }}
+                        title="Fallos de Tipificación"
+                        style={{ textAlign: 'center', cursor: 'pointer', width: '72px', padding: '10px 8px' }}
                         onClick={() => handleTlSort('tipificacion')}
                       >
-                        Fallos de Tipificación {renderSortIcon(tlSortField, 'tipificacion', tlSortDir)}
+                        Tipif. {renderSortIcon(tlSortField, 'tipificacion', tlSortDir)}
                       </th>
                       <th
-                        style={{ textAlign: 'center', cursor: 'pointer' }}
+                        title="Fallos de Verificación"
+                        style={{ textAlign: 'center', cursor: 'pointer', width: '72px', padding: '10px 8px' }}
                         onClick={() => handleTlSort('verificacion')}
                       >
-                        Fallos de Verificación {renderSortIcon(tlSortField, 'verificacion', tlSortDir)}
+                        Verif. {renderSortIcon(tlSortField, 'verificacion', tlSortDir)}
                       </th>
                       <th
-                        style={{ textAlign: 'center', cursor: 'pointer' }}
+                        title="Total de Fallos"
+                        style={{ textAlign: 'center', cursor: 'pointer', width: '74px', padding: '10px 8px' }}
                         onClick={() => handleTlSort('totalFallos')}
                       >
-                        Total de Fallos {renderSortIcon(tlSortField, 'totalFallos', tlSortDir)}
+                        Total {renderSortIcon(tlSortField, 'totalFallos', tlSortDir)}
                       </th>
                       <th
-                        style={{ textAlign: 'center', cursor: 'pointer' }}
+                        title="Total de Operadores"
+                        style={{ textAlign: 'center', cursor: 'pointer', width: '72px', padding: '10px 8px' }}
                         onClick={() => handleTlSort('totalOperadores')}
                       >
-                        Total de Operadores {renderSortIcon(tlSortField, 'totalOperadores', tlSortDir)}
+                        Ops {renderSortIcon(tlSortField, 'totalOperadores', tlSortDir)}
                       </th>
                       <th
-                        style={{ textAlign: 'center', cursor: 'pointer' }}
+                        title="% de Descuento"
+                        style={{ textAlign: 'center', cursor: 'pointer', width: '82px', padding: '10px 8px' }}
                         onClick={() => handleTlSort('descuentoPct')}
                       >
-                        % de Descuento {renderSortIcon(tlSortField, 'descuentoPct', tlSortDir)}
+                        Desc. % {renderSortIcon(tlSortField, 'descuentoPct', tlSortDir)}
                       </th>
                     </tr>
                   </thead>
@@ -637,6 +677,8 @@ export default function Errores({
                           style={{
                             textAlign: 'left',
                             fontWeight: 700,
+                            padding: '10px 8px',
+                            minWidth: '155px',
                             textDecoration: 'underline',
                             textDecorationColor: 'var(--accent-Warm)',
                             textUnderlineOffset: '3px',
@@ -644,14 +686,14 @@ export default function Errores({
                         >
                           {row.teamLeader}
                         </td>
-                        <td style={{ textAlign: 'center' }}>{row.auditoria}</td>
-                        <td style={{ textAlign: 'center' }}>{row.tipificacion}</td>
-                        <td style={{ textAlign: 'center' }}>{row.verificacion}</td>
-                        <td style={{ textAlign: 'center', fontWeight: 800, color: 'var(--badge-red-text)' }}>
+                        <td style={{ textAlign: 'center', padding: '10px 8px' }}>{row.auditoria}</td>
+                        <td style={{ textAlign: 'center', padding: '10px 8px' }}>{row.tipificacion}</td>
+                        <td style={{ textAlign: 'center', padding: '10px 8px' }}>{row.verificacion}</td>
+                        <td style={{ textAlign: 'center', padding: '10px 8px', fontWeight: 800, color: 'var(--badge-red-text)' }}>
                           {row.totalFallos}
                         </td>
-                        <td style={{ textAlign: 'center', fontWeight: 700 }}>{row.totalOperadores}</td>
-                        <td style={{ textAlign: 'center' }}>
+                        <td style={{ textAlign: 'center', padding: '10px 8px', fontWeight: 700 }}>{row.totalOperadores}</td>
+                        <td style={{ textAlign: 'center', padding: '10px 8px' }}>
                           <span className={`gtl-badge ${getDiscountBadgeClass(row.descuentoPct)}`}>
                             {row.descuentoPct}%
                           </span>
@@ -661,17 +703,17 @@ export default function Errores({
                   </tbody>
                   <tfoot>
                     <tr>
-                      <td style={{ textAlign: 'left' }}>
-                        TOTAL GENERAL ({resumenTLData.length} TLs)
+                      <td style={{ textAlign: 'left', padding: '10px 8px' }}>
+                        TOTAL ({resumenTLData.length} TLs)
                       </td>
-                      <td style={{ textAlign: 'center' }}>{resumenTLTotals.auditoria}</td>
-                      <td style={{ textAlign: 'center' }}>{resumenTLTotals.tipificacion}</td>
-                      <td style={{ textAlign: 'center' }}>{resumenTLTotals.verificacion}</td>
-                      <td style={{ textAlign: 'center', color: 'var(--badge-red-text)' }}>
+                      <td style={{ textAlign: 'center', padding: '10px 8px' }}>{resumenTLTotals.auditoria}</td>
+                      <td style={{ textAlign: 'center', padding: '10px 8px' }}>{resumenTLTotals.tipificacion}</td>
+                      <td style={{ textAlign: 'center', padding: '10px 8px' }}>{resumenTLTotals.verificacion}</td>
+                      <td style={{ textAlign: 'center', padding: '10px 8px', color: 'var(--badge-red-text)' }}>
                         {resumenTLTotals.totalFallos}
                       </td>
-                      <td style={{ textAlign: 'center' }}>{resumenTLTotals.totalOperadores}</td>
-                      <td style={{ textAlign: 'center' }}>-</td>
+                      <td style={{ textAlign: 'center', padding: '10px 8px' }}>{resumenTLTotals.totalOperadores}</td>
+                      <td style={{ textAlign: 'center', padding: '10px 8px' }}>-</td>
                     </tr>
                   </tfoot>
                 </table>
@@ -784,6 +826,23 @@ export default function Errores({
                     {teamLeadersList.map((tl) => (
                       <option key={tl} value={tl}>
                         {tl}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    className="gtl-select"
+                    style={{ width: 'auto', fontWeight: 700 }}
+                    value={selectedMonth}
+                    onChange={(e) => {
+                      setSelectedMonth(Number(e.target.value));
+                      setSelectedOpCode(null);
+                    }}
+                    title="Cambiar mes"
+                  >
+                    {MONTHS.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
                       </option>
                     ))}
                   </select>
@@ -922,14 +981,15 @@ export default function Errores({
                 </div>
               </div>
 
-              <div className="gtl-card" style={{ marginBottom: 0 }}>
+              <div className="gtl-card" style={{ marginBottom: 0, display: 'flex', flexDirection: 'column' }}>
                 <strong style={{ display: 'block', fontSize: '14px', textTransform: 'uppercase', marginBottom: '12px' }}>
                   Distribución de Errores del Equipo
                 </strong>
                 {donutData.length === 0 ? (
                   <div
                     style={{
-                      height: '320px',
+                      flex: 1,
+                      minHeight: '280px',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -940,7 +1000,7 @@ export default function Errores({
                     Sin errores registrados para este filtro en {monthLabel}.
                   </div>
                 ) : (
-                  <div className="gtl-donut-layout">
+                  <div className="gtl-donut-layout" style={{ flex: 1, alignItems: 'center' }}>
                     {/* Donut sin etiquetas externas + total centrado */}
                     <div style={{ position: 'relative', width: '210px', height: '240px', flexShrink: 0, margin: '0 auto' }}>
                       <ResponsiveContainer width="100%" height="100%">
@@ -995,11 +1055,15 @@ export default function Errores({
                     </div>
 
                     {/* Leyenda vertical limpia y ordenada */}
-                    <div className="gtl-donut-legend">
+                    <div
+                      className="gtl-donut-legend"
+                      style={{ maxHeight: '320px', overflowY: 'auto', paddingRight: '6px' }}
+                    >
                       {donutData.map((item, idx) => (
                         <div
-                          key={item.name}
+                          key={item.usuario || item.name}
                           className={`gtl-donut-legend-item ${hoveredDonutIdx === idx ? 'active' : ''}`}
+                          style={{ padding: '4px 6px' }}
                           onMouseEnter={() => setHoveredDonutIdx(idx)}
                           onMouseLeave={() => setHoveredDonutIdx(null)}
                           onClick={() => {
@@ -1139,7 +1203,7 @@ export default function Errores({
                           .filter((o) => opCategoryTab === 'all' || o.categoria === opCategoryTab)
                           .map((ord) => (
                             <tr key={ord.id}>
-                              <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{ord.fecha}</td>
+                              <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{ord.formattedDate || ord.fecha}</td>
                               <td style={{ textAlign: 'center' }}>
                                 <OrderIdButton orderId={ord.orderId} userRole={userRole} />
                               </td>

@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Headphones,
   Crown,
@@ -19,6 +19,8 @@ import {
   AlertTriangle,
   CalendarDays,
   Image as ImageIcon,
+  Upload,
+  Trash2,
 } from 'lucide-react';
 import {
   readExcel,
@@ -29,6 +31,7 @@ import {
   parseDataFallosMatrix,
   parseParametrosAuditoriaMatrix,
 } from './utils/readExcel';
+import { parseErrorDate } from './utils/dateUtils';
 import { supabase, isSupabaseConfigured } from './utils/supabaseClient';
 import Operators, { getFlag } from './pages/Operators';
 import TeamLeaders from './pages/TeamLeaders';
@@ -293,10 +296,16 @@ export default function App() {
   const [theme, setTheme] = useState(
     () => localStorage.getItem('gestiontl_theme') || 'dark'
   );
-  const [bgMode, setBgMode] = useState(
-    () => localStorage.getItem('gestiontl_global_bg') || 'rocas'
-  );
+  const [bgMode, setBgMode] = useState('rocas');
+  const [customBgData, setCustomBgData] = useState('');
+  const [userAvatar, setUserAvatar] = useState({
+    type: 'color',
+    color: '#06B6D4',
+    imageData: '',
+  });
   const [showBgMenu, setShowBgMenu] = useState(false);
+  const customBgInputRef = useRef(null);
+  const bgMenuRef = useRef(null);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -304,8 +313,61 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    localStorage.setItem('gestiontl_global_bg', bgMode);
-  }, [bgMode]);
+    const handleClickOutside = (e) => {
+      if (bgMenuRef.current && !bgMenuRef.current.contains(e.target)) {
+        setShowBgMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleCustomBgUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const objectUrl = URL.createObjectURL(file);
+    const img = new window.Image();
+    img.onload = () => {
+      try {
+        const maxWidth = 1920;
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        const targetWidth = Math.round(img.width * scale);
+        const targetHeight = Math.round(img.height * scale);
+
+        const canvas = document.createElement('canvas');
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+
+        const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.78);
+        localStorage.setItem(`gestiontl_custom_bg_${userStorageKey}`, compressedDataUrl);
+        localStorage.setItem(`gestiontl_bg_${userStorageKey}`, 'custom');
+        setCustomBgData(compressedDataUrl);
+        setBgMode('custom');
+        setShowBgMenu(false);
+      } catch (err) {
+        console.error('Error al comprimir/guardar imagen de fondo:', err);
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+        e.target.value = '';
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      e.target.value = '';
+    };
+    img.src = objectUrl;
+  };
+
+  const handleRemoveCustomBg = (e) => {
+    e.stopPropagation();
+    localStorage.removeItem(`gestiontl_custom_bg_${userStorageKey}`);
+    setCustomBgData('');
+    if (bgMode === 'custom') {
+      handleSelectBgMode('rocas');
+    }
+  };
 
   // Autenticación y Perfil Supabase
   const [session, setSession] = useState(null);
@@ -314,6 +376,56 @@ export default function App() {
   const [profileError, setProfileError] = useState('');
   const [tlOverrides, setTlOverrides] = useState([]);
   const [monthlyBi4Summary, setMonthlyBi4Summary] = useState([]);
+
+  const userStorageKey =
+    session?.user?.id || userProfile?.operator_code || 'guest';
+
+  // Cargar fondo y avatar independientes por usuario
+  useEffect(() => {
+    const savedBg = localStorage.getItem(`gestiontl_bg_${userStorageKey}`) || 'rocas';
+    const savedCustom =
+      localStorage.getItem(`gestiontl_custom_bg_${userStorageKey}`) || '';
+    setBgMode(savedBg === 'custom' && !savedCustom ? 'rocas' : savedBg);
+    setCustomBgData(savedCustom);
+
+    try {
+      const rawAvatar = localStorage.getItem(`gestiontl_avatar_${userStorageKey}`);
+      if (rawAvatar) {
+        const parsed = JSON.parse(rawAvatar);
+        setUserAvatar({
+          type: parsed?.type === 'image' && parsed?.imageData ? 'image' : 'color',
+          color: parsed?.color || '#06B6D4',
+          imageData: parsed?.imageData || '',
+        });
+      } else {
+        setUserAvatar({ type: 'color', color: '#06B6D4', imageData: '' });
+      }
+    } catch {
+      setUserAvatar({ type: 'color', color: '#06B6D4', imageData: '' });
+    }
+  }, [userStorageKey]);
+
+  const handleSelectBgMode = (nextMode) => {
+    setBgMode(nextMode);
+    localStorage.setItem(`gestiontl_bg_${userStorageKey}`, nextMode);
+  };
+
+  const handleSaveAvatar = (nextAvatar) => {
+    const normalized = {
+      type: nextAvatar?.type === 'image' && nextAvatar?.imageData ? 'image' : 'color',
+      color: nextAvatar?.color || '#06B6D4',
+      imageData: nextAvatar?.imageData || '',
+    };
+    setUserAvatar(normalized);
+    try {
+      localStorage.setItem(
+        `gestiontl_avatar_${userStorageKey}`,
+        JSON.stringify(normalized)
+      );
+    } catch (err) {
+      console.error('Error guardando avatar en localStorage:', err);
+    }
+  };
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) {
@@ -925,6 +1037,8 @@ export default function App() {
         allTeamLeadersList
       );
 
+      const parsed = parseErrorDate(f.rawFecha || f.fecha);
+
       return {
         ...f,
         usuario: resolvedCode,
@@ -936,6 +1050,12 @@ export default function App() {
             : '') ||
           fallbackTl ||
           'Sin asignar',
+        parsedDate: parsed,
+        month: parsed ? parsed.month : null,
+        year: parsed ? parsed.year : null,
+        timestamp: parsed ? parsed.timestamp : 0,
+        formattedDate: parsed ? parsed.formatted : '-',
+        fecha: parsed ? parsed.formatted : '-',
       };
     });
   }, [fallosData, operatorDirectory, tlOverridesMap, allTeamLeadersList]);
@@ -1196,8 +1316,42 @@ export default function App() {
               }
             }}
           >
-            <div className="gtl-user-avatar">
-              <User size={16} />
+            <div
+              className="gtl-user-avatar"
+              style={
+                userAvatar.type === 'image' && userAvatar.imageData
+                  ? { background: 'transparent', borderColor: 'rgba(255,255,255,0.25)' }
+                  : {
+                      background: userAvatar.color || '#06B6D4',
+                      color: '#FFFFFF',
+                      borderColor: 'rgba(255,255,255,0.22)',
+                    }
+              }
+            >
+              {userAvatar.type === 'image' && userAvatar.imageData ? (
+                <img
+                  src={userAvatar.imageData}
+                  alt="Avatar"
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
+              ) : (
+                <span>
+                  {(() => {
+                    const info = operatorDirectory.get(currentOperatorCode);
+                    const fullName = String(
+                      info?.operador ||
+                        userProfile?.username ||
+                        session.user?.email?.split('@')[0] ||
+                        'US'
+                    ).trim();
+                    const parts = fullName.split(/\s+/).filter(Boolean);
+                    if (parts.length >= 2) {
+                      return (parts[0][0] + parts[1][0]).toUpperCase();
+                    }
+                    return fullName.slice(0, 2).toUpperCase();
+                  })()}
+                </span>
+              )}
             </div>
             <div className="gtl-user-meta">
               <div
@@ -1275,7 +1429,19 @@ export default function App() {
       </aside>
 
       {/* CONTENIDO PRINCIPAL */}
-      <main className={`gtl-main bg-${bgMode}`}>
+      <main
+        className={`gtl-main bg-${bgMode}`}
+        style={
+          bgMode === 'custom' && customBgData
+            ? {
+                backgroundImage: `url(${customBgData})`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+                backgroundAttachment: 'fixed',
+              }
+            : undefined
+        }
+      >
         <header className="gtl-header">
           <div className="gtl-brand">
             <button
@@ -1306,7 +1472,15 @@ export default function App() {
               <span>{roleLabelMap[userRole] || userRole}</span>
             </span>
 
-            <div style={{ position: 'relative', zIndex: 100 }}>
+            <div ref={bgMenuRef} style={{ position: 'relative', zIndex: 1000 }}>
+              <input
+                ref={customBgInputRef}
+                type="file"
+                accept="image/*"
+                style={{ display: 'none' }}
+                onChange={handleCustomBgUpload}
+              />
+
               <button
                 type="button"
                 className="gtl-theme-btn"
@@ -1319,17 +1493,15 @@ export default function App() {
 
               {showBgMenu && (
                 <div
+                  className="gtl-solid-dropdown"
                   style={{
                     position: 'absolute',
                     right: 0,
                     top: 'calc(100% + 8px)',
-                    zIndex: 120,
-                    minWidth: '175px',
-                    background: 'var(--bg-card)',
-                    border: '1px solid var(--border-strong)',
+                    zIndex: 1000,
+                    minWidth: '225px',
                     borderRadius: '10px',
                     padding: '6px',
-                    boxShadow: '0 14px 32px rgba(0, 0, 0, 0.4)',
                   }}
                 >
                   {GLOBAL_BG_OPTIONS.map((opt) => (
@@ -1337,7 +1509,7 @@ export default function App() {
                       key={opt.id}
                       type="button"
                       onClick={() => {
-                        setBgMode(opt.id);
+                        handleSelectBgMode(opt.id);
                         setShowBgMenu(false);
                       }}
                       style={{
@@ -1356,6 +1528,87 @@ export default function App() {
                       {opt.label}
                     </button>
                   ))}
+
+                  {customBgData && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '6px',
+                        borderRadius: '7px',
+                        background: bgMode === 'custom' ? 'var(--accent-Warm-soft)' : 'transparent',
+                        paddingRight: '6px',
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleSelectBgMode('custom');
+                          setShowBgMenu(false);
+                        }}
+                        style={{
+                          flex: 1,
+                          textAlign: 'left',
+                          padding: '9px 12px',
+                          border: 'none',
+                          background: 'transparent',
+                          color: bgMode === 'custom' ? 'var(--accent-Warm)' : 'var(--text-primary)',
+                          fontWeight: bgMode === 'custom' ? 800 : 600,
+                          fontSize: '13px',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Mi fondo personalizado
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleRemoveCustomBg}
+                        title="Eliminar fondo personalizado"
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          padding: '4px',
+                          display: 'inline-flex',
+                          color: 'var(--badge-red-text)',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  )}
+
+                  <div
+                    style={{
+                      marginTop: '4px',
+                      paddingTop: '4px',
+                      borderTop: '1px solid var(--border-color)',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => customBgInputRef.current?.click()}
+                      style={{
+                        width: '100%',
+                        textAlign: 'left',
+                        padding: '9px 12px',
+                        borderRadius: '7px',
+                        border: 'none',
+                        background: 'transparent',
+                        color: 'var(--accent-Warm)',
+                        fontWeight: 700,
+                        fontSize: '13px',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                      }}
+                    >
+                      <Upload size={14} />
+                      <span>Subir imagen propia...</span>
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -1758,6 +2011,8 @@ export default function App() {
             resultsTableData={resultsTableData}
             fallosRecords={enrichedFallos}
             monthlyBi4Summary={monthlyBi4Summary}
+            userAvatar={userAvatar}
+            onSaveAvatar={handleSaveAvatar}
           />
         )}
 

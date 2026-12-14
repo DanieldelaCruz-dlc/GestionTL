@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { parseErrorDate } from './dateUtils';
 
 // Convierte una hoja de cálculo en JSON buscando automáticamente en qué fila están los encabezados reales
 function sheetToCleanJson(worksheet) {
@@ -321,64 +322,6 @@ export function parseBd3ResultsMatrix(rawRows) {
   return Array.from(blockMap.values());
 }
 
-// 6. Normalización de fechas para DataFallos (DD/MM/YYYY, YYYY-MM-DD, serial Excel)
-function parseFallosDate(rawDate) {
-  if (typeof rawDate === 'number' && rawDate > 20000 && rawDate < 80000) {
-    const utcDays = Math.floor(rawDate - 25569);
-    const d = new Date(utcDays * 86400 * 1000);
-    const day = d.getUTCDate();
-    const month = d.getUTCMonth() + 1;
-    const year = d.getUTCFullYear();
-    return {
-      dateLabel: `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`,
-      month,
-      year,
-    };
-  }
-
-  const str = String(rawDate ?? '').trim();
-  if (!str) return { dateLabel: '-', month: null, year: null };
-
-  // YYYY-MM-DD o YYYY/MM/DD
-  let m = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
-  if (m) {
-    const year = parseInt(m[1], 10);
-    const month = parseInt(m[2], 10);
-    const day = parseInt(m[3], 10);
-    return {
-      dateLabel: `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`,
-      month,
-      year,
-    };
-  }
-
-  // DD/MM/YYYY o DD-MM-YYYY o DD/MM/YY
-  m = str.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})/);
-  if (m) {
-    const day = parseInt(m[1], 10);
-    const month = parseInt(m[2], 10);
-    let year = parseInt(m[3], 10);
-    if (year < 100) year += 2000;
-    return {
-      dateLabel: `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`,
-      month,
-      year,
-    };
-  }
-
-  return { dateLabel: str, month: null, year: null };
-}
-
-function cleanFallosUser(rawVal) {
-  const str = String(rawVal || '').replace(/\s+/g, '').trim().toUpperCase();
-  if (!str || str === 'PEROP1AM' || str === 'USUARIO' || str === 'OPERADOR') return '';
-  return normalizeBiOperatorCode(str) || str;
-}
-
-function cleanOrderId(rawVal) {
-  return String(rawVal ?? '').replace(/[^\d]/g, '').trim();
-}
-
 // 7. Parsear pestaña DataFallos (3 bloques paralelos desde fila 5 en adelante, índice 4)
 export function parseDataFallosMatrix(rawRows) {
   if (!Array.isArray(rawRows) || rawRows.length <= 4) return [];
@@ -395,16 +338,20 @@ export function parseDataFallosMatrix(rawRows) {
     const b1Detalle = String(row[6] || '').trim();
     const b1Explicacion = String(row[7] || '').trim();
     if (b1User || b1OrderId || b1Detalle) {
-      const { dateLabel, month, year } = parseFallosDate(row[2]);
+      const rawFecha = String(row[2] ?? '').trim();
+      const parsed = parseErrorDate(row[2]);
       records.push({
         id: `gestion_${r}`,
         categoria: 'gestion',
         categoriaLabel: 'Gestión / Auditoría',
         teamLeader: String(row[0] || '').trim(),
         usuario: b1User || 'SIN_USUARIO',
-        fecha: dateLabel,
-        month,
-        year,
+        rawFecha,
+        fecha: parsed ? parsed.formatted : rawFecha || '-',
+        formattedDate: parsed ? parsed.formatted : '-',
+        month: parsed ? parsed.month : null,
+        year: parsed ? parsed.year : null,
+        timestamp: parsed ? parsed.timestamp : 0,
         asesor: String(row[3] || '').trim(),
         orderId: b1OrderId || String(row[4] || '').trim(),
         tipoFallo: b1Tipo || 'Auditoría',
@@ -421,16 +368,20 @@ export function parseDataFallosMatrix(rawRows) {
     const b2SubStatus = String(row[12] || '').trim();
     const b2Comentario = String(row[13] || '').trim();
     if (b2User || b2OrderId || b2SubStatus) {
-      const { dateLabel, month, year } = parseFallosDate(row[15]);
+      const rawFecha = String(row[15] ?? '').trim();
+      const parsed = parseErrorDate(row[15]);
       records.push({
         id: `tipificacion_${r}`,
         categoria: 'tipificacion',
         categoriaLabel: 'Tipificación',
         teamLeader: String(row[10] || '').trim(),
         usuario: b2User || 'SIN_USUARIO',
-        fecha: dateLabel,
-        month,
-        year,
+        rawFecha,
+        fecha: parsed ? parsed.formatted : rawFecha || '-',
+        formattedDate: parsed ? parsed.formatted : '-',
+        month: parsed ? parsed.month : null,
+        year: parsed ? parsed.year : null,
+        timestamp: parsed ? parsed.timestamp : 0,
         asesor: '',
         orderId: b2OrderId || String(row[11] || '').trim(),
         tipoFallo: 'Tipificación',
@@ -447,7 +398,8 @@ export function parseDataFallosMatrix(rawRows) {
     const b3Estado = String(row[21] || '').trim();
     const b3Obs = String(row[22] || '').trim();
     if (b3User || b3OrderId || b3Estado) {
-      const { dateLabel, month, year } = parseFallosDate(row[18]);
+      const rawFecha = String(row[18] ?? '').trim();
+      const parsed = parseErrorDate(row[18]);
       const estadoUpper = b3Estado.toUpperCase();
       const isError = !estadoUpper.includes('SIN ERROR');
       records.push({
@@ -456,9 +408,12 @@ export function parseDataFallosMatrix(rawRows) {
         categoriaLabel: 'Verificación',
         teamLeader: '',
         usuario: b3User || 'SIN_USUARIO',
-        fecha: dateLabel,
-        month,
-        year,
+        rawFecha,
+        fecha: parsed ? parsed.formatted : rawFecha || '-',
+        formattedDate: parsed ? parsed.formatted : '-',
+        month: parsed ? parsed.month : null,
+        year: parsed ? parsed.year : null,
+        timestamp: parsed ? parsed.timestamp : 0,
         asesor: '',
         orderId: b3OrderId || String(row[19] || '').trim(),
         tipoFallo: 'Verificación',

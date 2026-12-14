@@ -115,7 +115,10 @@ body {
   position: sticky;
   top: 0;
   border-right: 1px solid #2c2924;
-  transition: width 0.25s ease, min-width 0.25s ease, transform 0.25s ease;
+  overflow: hidden;
+  transition: width 0.16s cubic-bezier(0.4, 0, 0.2, 1),
+    min-width 0.16s cubic-bezier(0.4, 0, 0.2, 1),
+    transform 0.16s cubic-bezier(0.4, 0, 0.2, 1);
   z-index: 1000;
 }
 
@@ -156,10 +159,13 @@ body {
   font-size: 16px;
   letter-spacing: 0.04em;
   color: #fffdf9;
+  white-space: nowrap;
+  transition: opacity 0.1s ease;
 }
 
 .gtl-sidebar.collapsed .gtl-sidebar-title {
   display: none;
+  opacity: 0;
 }
 
 .gtl-collapse-btn {
@@ -188,6 +194,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  overflow: hidden;
 }
 
 .gtl-nav-item {
@@ -200,14 +207,21 @@ body {
   color: #c2b8a3;
   font-weight: 700;
   font-size: 13px;
-  transition: all 0.2s ease;
+  transition: background 0.14s ease, color 0.14s ease;
   white-space: nowrap;
+  overflow: hidden;
 }
 
 .gtl-nav-item-left {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
+}
+
+.gtl-nav-text {
+  white-space: nowrap;
+  transition: opacity 0.1s ease;
 }
 
 .gtl-nav-item:hover {
@@ -232,10 +246,16 @@ body {
   color: #161513;
 }
 
+.gtl-sidebar.collapsed .gtl-nav-item {
+  justify-content: center;
+  padding: 12px 0;
+}
+
 .gtl-sidebar.collapsed .gtl-nav-text,
 .gtl-sidebar.collapsed .gtl-nav-count,
 .gtl-sidebar.collapsed .gtl-sync-status {
   display: none;
+  opacity: 0;
 }
 
 .gtl-sidebar-footer {
@@ -244,6 +264,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  overflow: hidden;
 }
 
 .gtl-sync-status {
@@ -253,6 +274,9 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: opacity 0.1s ease;
 }
 
 .gtl-sidebar-overlay {
@@ -785,7 +809,9 @@ body {
   border: 1px solid #1F2937;
   margin-bottom: 4px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: background 0.14s ease, border-color 0.14s ease;
 }
 
 .gtl-user-card:hover {
@@ -806,12 +832,13 @@ body {
 
 .gtl-sidebar.collapsed .gtl-user-meta {
   display: none;
+  opacity: 0;
 }
 
 .gtl-user-avatar {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
   background: rgba(6, 182, 212, 0.16);
   color: #06B6D4;
   border: 1px solid rgba(6, 182, 212, 0.35);
@@ -819,10 +846,15 @@ body {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  overflow: hidden;
+  font-weight: 800;
+  font-size: 12px;
 }
 
 .gtl-user-meta {
   min-width: 0;
+  white-space: nowrap;
+  transition: opacity 0.1s ease;
   flex: 1;
 }
 
@@ -1357,4 +1389,17 @@ body {
   border-radius: 50%;
   background: rgba(6, 182, 212, 0.45);
   animation: gtl-reindeer-shadow 0.7s ease-in-out infinite;
+}
+
+/* Solid Dropdowns (para evitar transparencia y superposición sobre backdrop-filter) */
+.gtl-solid-dropdown {
+  background: #0F172A;
+  border: 1px solid #334155;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+}
+
+[data-theme='light'] .gtl-solid-dropdown {
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.2);
 }

@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  UserCircle,
   AlertTriangle,
   CheckCircle2,
   DollarSign,
@@ -9,14 +8,29 @@ import {
   CalendarClock,
   Search,
   Upload,
+  Camera,
+  X,
+  RotateCcw,
 } from 'lucide-react';
 import { getFlag } from './Operators';
 import { supabase } from '../utils/supabaseClient';
 import OrderIdButton from '../components/OrderIdButton';
 import ImportBi844HoursModal from '../components/ImportBi844HoursModal';
+import { parseErrorDate } from '../utils/dateUtils';
 
 const DAYS_ARRAY = Array.from({ length: 31 }, (_, i) => i + 1);
 const EIGHT_HOURS_SECONDS = 8 * 3600;
+
+const AVATAR_COLORS = [
+  { name: 'Cyan', hex: '#06B6D4' },
+  { name: 'Azul', hex: '#3B82F6' },
+  { name: 'Índigo', hex: '#6366F1' },
+  { name: 'Esmeralda', hex: '#10B981' },
+  { name: 'Ámbar', hex: '#F59E0B' },
+  { name: 'Rosa', hex: '#EC4899' },
+  { name: 'Violeta', hex: '#8B5CF6' },
+  { name: 'Slate', hex: '#64748B' },
+];
 
 const MONTHS = [
   { value: 1, label: 'ENERO' },
@@ -93,6 +107,8 @@ export default function PerfilOperador({
   resultsTableData = [],
   fallosRecords = [],
   monthlyBi4Summary = [],
+  userAvatar = { type: 'color', color: '#06B6D4', imageData: '' },
+  onSaveAvatar,
 }) {
   const [selectedMonth, setSelectedMonth] = useState(() => new Date().getMonth() + 1);
   const [selectedYear, setSelectedYear] = useState(() => new Date().getFullYear());
@@ -103,10 +119,25 @@ export default function PerfilOperador({
   const [monthlyBi4Row, setMonthlyBi4Row] = useState(null);
   const [showBi844Modal, setShowBi844Modal] = useState(false);
   const [hoursReloadKey, setHoursReloadKey] = useState(0);
+  const [showAvatarModal, setShowAvatarModal] = useState(false);
+  const [avatarHover, setAvatarHover] = useState(false);
+  const [commercialScope, setCommercialScope] = useState('dia'); // 'dia' | 'mes'
+  const avatarInputRef = useRef(null);
 
   // Combobox buscable de operadores (admin / tl)
   const [opComboQuery, setOpComboQuery] = useState('');
   const [opComboOpen, setOpComboOpen] = useState(false);
+  const opComboRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (opComboRef.current && !opComboRef.current.contains(e.target)) {
+        setOpComboOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const canManageHours = userRole === 'admin' || userRole === 'tl';
 
@@ -142,6 +173,71 @@ export default function PerfilOperador({
       }
     );
   }, [operatorDirectoryList, activeOperatorCode]);
+
+  const isOwnProfile =
+    userRole === 'operador' ||
+    (Boolean(currentOperatorCode) &&
+      String(activeOperatorCode).toUpperCase() ===
+        String(currentOperatorCode).toUpperCase());
+
+  const operatorInitials = useMemo(() => {
+    const fullName = String(
+      operatorInfo.operador || operatorInfo.usuario || 'OP'
+    ).trim();
+    const parts = fullName.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+    return fullName.slice(0, 2).toUpperCase();
+  }, [operatorInfo]);
+
+  const handleAvatarFileUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !onSaveAvatar) return;
+    const objectUrl = URL.createObjectURL(file);
+    const img = new window.Image();
+    img.onload = () => {
+      try {
+        const targetSize = 256;
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+
+        const canvas = document.createElement('canvas');
+        canvas.width = targetSize;
+        canvas.height = targetSize;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(
+          img,
+          sx,
+          sy,
+          minSide,
+          minSide,
+          0,
+          0,
+          targetSize,
+          targetSize
+        );
+
+        const imageData = canvas.toDataURL('image/jpeg', 0.82);
+        onSaveAvatar({
+          type: 'image',
+          color: userAvatar?.color || '#06B6D4',
+          imageData,
+        });
+      } catch (err) {
+        console.error('Error al procesar foto de avatar:', err);
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+        e.target.value = '';
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      e.target.value = '';
+    };
+    img.src = objectUrl;
+  };
 
   const filteredComboOperators = useMemo(() => {
     const q = opComboQuery.trim().toLowerCase();
@@ -218,7 +314,7 @@ export default function PerfilOperador({
     let mounted = true;
     supabase
       .from('monthly_bi4_summary')
-      .select('operator_code, period_key, approve_count, approve_pct, avg_check_usd')
+      .select('operator_code, period_key, approve_count, approve_pct, avg_check_usd, reject_count, trash_count')
       .eq('period_key', periodKey)
       .eq('operator_code', codeUpper)
       .maybeSingle()
@@ -247,15 +343,22 @@ export default function PerfilOperador({
     ? Number(monthlyBi4Row.approve_pct) || 0
     : bd3ApprovePct;
 
-  // Errores del operador en el mes seleccionado
+  // Errores del operador en el mes seleccionado (estricto por mes/año y ordenado del más reciente al más antiguo)
   const operatorMonthFallos = useMemo(() => {
     const codeUpper = String(activeOperatorCode).toUpperCase();
-    return fallosRecords.filter((f) => {
-      if (String(f.usuario).toUpperCase() !== codeUpper) return false;
-      if (f.month && Number(f.month) !== Number(selectedMonth)) return false;
-      if (f.year && Number(f.year) !== Number(selectedYear)) return false;
-      return true;
-    });
+    const targetMonth0Based = Number(selectedMonth) - 1;
+    const targetYear = Number(selectedYear);
+    return fallosRecords
+      .filter((f) => {
+        if (String(f.usuario).toUpperCase() !== codeUpper) return false;
+        const parsed =
+          f.parsedDate || parseErrorDate(f.rawFecha || f.fecha || f.formattedDate);
+        if (!parsed) return false;
+        if (parsed.month !== targetMonth0Based) return false;
+        if (parsed.year !== targetYear) return false;
+        return true;
+      })
+      .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
   }, [fallosRecords, activeOperatorCode, selectedMonth, selectedYear]);
 
   const errorBreakdown = useMemo(() => {
@@ -365,7 +468,10 @@ export default function PerfilOperador({
   return (
     <>
       {/* SELECTOR DE OPERADOR (ADMIN / TL) + MES/AÑO */}
-      <div className="gtl-card">
+      <div
+        className="gtl-card"
+        style={{ position: 'relative', zIndex: 40, overflow: 'visible' }}
+      >
         <div
           style={{
             display: 'flex',
@@ -377,19 +483,75 @@ export default function PerfilOperador({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
             <div
+              onClick={() => {
+                if (isOwnProfile && onSaveAvatar) setShowAvatarModal(true);
+              }}
+              onMouseEnter={() => setAvatarHover(true)}
+              onMouseLeave={() => setAvatarHover(false)}
+              title={isOwnProfile ? 'Personalizar avatar' : undefined}
+              role={isOwnProfile ? 'button' : undefined}
+              tabIndex={isOwnProfile ? 0 : undefined}
+              onKeyDown={(e) => {
+                if (isOwnProfile && onSaveAvatar && (e.key === 'Enter' || e.key === ' ')) {
+                  e.preventDefault();
+                  setShowAvatarModal(true);
+                }
+              }}
               style={{
-                width: '48px',
-                height: '48px',
-                borderRadius: '12px',
-                background: 'rgba(6, 182, 212, 0.16)',
-                border: '1px solid rgba(6, 182, 212, 0.35)',
+                position: 'relative',
+                width: '56px',
+                height: '56px',
+                borderRadius: '50%',
+                background:
+                  isOwnProfile && userAvatar?.type === 'image' && userAvatar?.imageData
+                    ? 'transparent'
+                    : isOwnProfile
+                    ? userAvatar?.color || '#06B6D4'
+                    : 'rgba(6, 182, 212, 0.2)',
+                border:
+                  isOwnProfile
+                    ? '2px solid rgba(255, 255, 255, 0.35)'
+                    : '1px solid rgba(6, 182, 212, 0.4)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: 'var(--accent-Warm)',
+                color: isOwnProfile ? '#FFFFFF' : 'var(--accent-Warm)',
+                fontWeight: 800,
+                fontSize: '18px',
+                letterSpacing: '0.03em',
+                overflow: 'hidden',
+                flexShrink: 0,
+                cursor: isOwnProfile ? 'pointer' : 'default',
+                boxShadow: '0 4px 14px rgba(0, 0, 0, 0.18)',
               }}
             >
-              <UserCircle size={28} />
+              {isOwnProfile && userAvatar?.type === 'image' && userAvatar?.imageData ? (
+                <img
+                  src={userAvatar.imageData}
+                  alt={operatorInfo.operador}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
+              ) : (
+                <span>{operatorInitials}</span>
+              )}
+
+              {isOwnProfile && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    background: 'rgba(15, 23, 42, 0.55)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: '#FFFFFF',
+                    opacity: avatarHover ? 1 : 0,
+                    transition: 'opacity 0.15s ease',
+                  }}
+                >
+                  <Camera size={18} />
+                </div>
+              )}
             </div>
 
             <div>
@@ -416,7 +578,7 @@ export default function PerfilOperador({
 
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
             {userRole !== 'operador' && (
-              <div style={{ position: 'relative', minWidth: '270px' }}>
+              <div ref={opComboRef} style={{ position: 'relative', minWidth: '270px' }}>
                 <div className="gtl-input-icon-wrap">
                   <Search size={14} className="gtl-input-icon" />
                   <input
@@ -428,9 +590,6 @@ export default function PerfilOperador({
                       setOpComboOpen(true);
                       setOpComboQuery('');
                     }}
-                    onBlur={() => {
-                      setTimeout(() => setOpComboOpen(false), 180);
-                    }}
                     onChange={(e) => {
                       setOpComboQuery(e.target.value);
                       setOpComboOpen(true);
@@ -440,6 +599,7 @@ export default function PerfilOperador({
 
                 {opComboOpen && (
                   <div
+                    className="gtl-solid-dropdown"
                     style={{
                       position: 'absolute',
                       top: 'calc(100% + 6px)',
@@ -447,12 +607,9 @@ export default function PerfilOperador({
                       right: 0,
                       maxHeight: '280px',
                       overflowY: 'auto',
-                      zIndex: 60,
-                      background: 'var(--bg-card)',
-                      border: '1px solid var(--border-strong)',
+                      zIndex: 9999,
                       borderRadius: '10px',
                       padding: '6px',
-                      boxShadow: '0 14px 32px rgba(0, 0, 0, 0.45)',
                     }}
                   >
                     {filteredComboOperators.length === 0 ? (
@@ -632,37 +789,102 @@ export default function PerfilOperador({
           style={{
             display: 'flex',
             flexWrap: 'wrap',
-            gap: '8px',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
             paddingBottom: '14px',
             marginBottom: '16px',
             borderBottom: '1px solid var(--border-color)',
           }}
         >
-          {[
-            { id: 'resumen', label: 'Resumen Mensual', icon: BarChart3 },
-            { id: 'errores', label: `Mis Errores (${operatorMonthFallos.length})`, icon: ShieldAlert },
-            { id: 'horas', label: 'Horas Conectadas', icon: CalendarClock },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            return (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+            {[
+              { id: 'resumen', label: 'Resumen Mensual', icon: BarChart3 },
+              { id: 'errores', label: `Mis Errores (${operatorMonthFallos.length})`, icon: ShieldAlert },
+              { id: 'horas', label: 'Horas Conectadas', icon: CalendarClock },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  className={`gtl-btn-secondary ${activeSubView === tab.id ? 'active' : ''}`}
+                  onClick={() => setActiveSubView(tab.id)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    borderRadius: '999px',
+                    padding: '7px 14px',
+                  }}
+                >
+                  <Icon size={14} />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {activeSubView === 'resumen' && (
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '3px',
+                borderRadius: '999px',
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-color)',
+              }}
+            >
               <button
-                key={tab.id}
                 type="button"
-                className={`gtl-btn-secondary ${activeSubView === tab.id ? 'active' : ''}`}
-                onClick={() => setActiveSubView(tab.id)}
+                className={`gtl-btn-secondary ${commercialScope === 'dia' ? 'active' : ''}`}
+                onClick={() => setCommercialScope('dia')}
                 style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
                   borderRadius: '999px',
-                  padding: '7px 14px',
+                  padding: '5px 12px',
+                  fontSize: '12px',
+                  border: 'none',
                 }}
               >
-                <Icon size={14} />
-                <span>{tab.label}</span>
+                Hoy (Día)
               </button>
-            );
-          })}
+              <button
+                type="button"
+                className={`gtl-btn-secondary ${commercialScope === 'mes' ? 'active' : ''}`}
+                onClick={() => setCommercialScope('mes')}
+                style={{
+                  borderRadius: '999px',
+                  padding: '5px 12px',
+                  fontSize: '12px',
+                  border: 'none',
+                }}
+              >
+                Mes ({monthLabel})
+              </button>
+            </div>
+          )}
+
+          {activeSubView === 'errores' && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                Mes:
+              </span>
+              <select
+                className="gtl-select"
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                style={{ padding: '6px 12px', fontSize: '13px' }}
+              >
+                {MONTHS.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
         {/* SUBVISTA 1: RESUMEN MENSUAL */}
@@ -708,44 +930,71 @@ export default function PerfilOperador({
             </div>
 
             <div className="gtl-card" style={{ marginBottom: 0 }}>
-              <strong style={{ display: 'block', fontSize: '14px', textTransform: 'uppercase', marginBottom: '14px' }}>
-                Rendimiento Comercial y Ticket
-              </strong>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                <div style={{ padding: '12px', borderRadius: '8px', background: 'var(--bg-elevated)' }}>
-                  <div style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 700 }}>
-                    APPROVE (VENTAS)
-                  </div>
-                  <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--badge-green-text)' }}>
-                    {displayVentas}
-                  </div>
-                </div>
-                <div style={{ padding: '12px', borderRadius: '8px', background: 'var(--bg-elevated)' }}>
-                  <div style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 700 }}>
-                    CHECK PROMEDIO
-                  </div>
-                  <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--accent-Warm)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <DollarSign size={18} />
-                    {displayCheck.toFixed(2)}
-                  </div>
-                </div>
-                <div style={{ padding: '12px', borderRadius: '8px', background: 'var(--bg-elevated)' }}>
-                  <div style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 700 }}>
-                    REJECT (RECHAZOS)
-                  </div>
-                  <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--badge-red-text)' }}>
-                    {displayReject}
-                  </div>
-                </div>
-                <div style={{ padding: '12px', borderRadius: '8px', background: 'var(--bg-elevated)' }}>
-                  <div style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 700 }}>
-                    TRASH / BASURA
-                  </div>
-                  <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--badge-amber-text)' }}>
-                    {displayTrash}
-                  </div>
-                </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: '6px', marginBottom: '14px' }}>
+                <strong style={{ fontSize: '14px', textTransform: 'uppercase' }}>
+                  Rendimiento Comercial y Ticket
+                </strong>
+                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)' }}>
+                  {commercialScope === 'dia'
+                    ? 'Corte del día'
+                    : hasMonthlyBi4
+                    ? `Acumulado BI-4 • ${monthLabel} ${selectedYear}`
+                    : `Sin carga BI-4 • ${monthLabel} ${selectedYear}`}
+                </span>
               </div>
+              {(() => {
+                const isMes = commercialScope === 'mes';
+                const cardVentas = isMes
+                  ? Number(monthlyBi4Row?.approve_count) || 0
+                  : displayVentas;
+                const cardCheck = isMes
+                  ? Number(monthlyBi4Row?.avg_check_usd) || 0
+                  : displayCheck;
+                const cardReject = isMes
+                  ? Number(monthlyBi4Row?.reject_count) || 0
+                  : displayReject;
+                const cardTrash = isMes
+                  ? Number(monthlyBi4Row?.trash_count) || 0
+                  : displayTrash;
+
+                return (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                    <div style={{ padding: '12px', borderRadius: '8px', background: 'var(--bg-elevated)' }}>
+                      <div style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 700 }}>
+                        APPROVE (VENTAS)
+                      </div>
+                      <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--badge-green-text)' }}>
+                        {cardVentas}
+                      </div>
+                    </div>
+                    <div style={{ padding: '12px', borderRadius: '8px', background: 'var(--bg-elevated)' }}>
+                      <div style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 700 }}>
+                        CHECK PROMEDIO
+                      </div>
+                      <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--accent-Warm)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <DollarSign size={18} />
+                        {cardCheck.toFixed(2)}
+                      </div>
+                    </div>
+                    <div style={{ padding: '12px', borderRadius: '8px', background: 'var(--bg-elevated)' }}>
+                      <div style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 700 }}>
+                        REJECT (RECHAZOS)
+                      </div>
+                      <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--badge-red-text)' }}>
+                        {cardReject}
+                      </div>
+                    </div>
+                    <div style={{ padding: '12px', borderRadius: '8px', background: 'var(--bg-elevated)' }}>
+                      <div style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 700 }}>
+                        TRASH / BASURA
+                      </div>
+                      <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--badge-amber-text)' }}>
+                        {cardTrash}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         )}
@@ -773,7 +1022,7 @@ export default function PerfilOperador({
                 ) : (
                   operatorMonthFallos.map((f) => (
                     <tr key={f.id}>
-                      <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{f.fecha}</td>
+                      <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{f.formattedDate || f.fecha}</td>
                       <td style={{ textAlign: 'center' }}>
                         <OrderIdButton orderId={f.orderId} userRole={userRole} />
                       </td>
@@ -1006,6 +1255,189 @@ export default function PerfilOperador({
           onClose={() => setShowBi844Modal(false)}
           onImported={() => setHoursReloadKey((k) => k + 1)}
         />
+      )}
+
+      {showAvatarModal && isOwnProfile && onSaveAvatar && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(2, 6, 23, 0.7)',
+            backdropFilter: 'blur(6px)',
+            zIndex: 9999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+          }}
+          onClick={() => setShowAvatarModal(false)}
+        >
+          <div
+            className="gtl-card"
+            style={{
+              width: '100%',
+              maxWidth: '420px',
+              marginBottom: 0,
+              padding: '22px',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: '18px',
+              }}
+            >
+              <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800 }}>
+                Personalizar Avatar
+              </h3>
+              <button
+                type="button"
+                className="gtl-btn-secondary"
+                onClick={() => setShowAvatarModal(false)}
+                style={{ padding: '6px 8px' }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '14px', marginBottom: '20px' }}>
+              <div
+                style={{
+                  width: '84px',
+                  height: '84px',
+                  borderRadius: '50%',
+                  background:
+                    userAvatar?.type === 'image' && userAvatar?.imageData
+                      ? 'transparent'
+                      : userAvatar?.color || '#06B6D4',
+                  border: '3px solid rgba(255, 255, 255, 0.35)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#FFFFFF',
+                  fontWeight: 800,
+                  fontSize: '26px',
+                  overflow: 'hidden',
+                  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.25)',
+                }}
+              >
+                {userAvatar?.type === 'image' && userAvatar?.imageData ? (
+                  <img
+                    src={userAvatar.imageData}
+                    alt="Vista previa avatar"
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  />
+                ) : (
+                  <span>{operatorInitials}</span>
+                )}
+              </div>
+              <div style={{ fontSize: '13px', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                {operatorInfo.operador}
+              </div>
+            </div>
+
+            <div style={{ marginBottom: '18px' }}>
+              <div
+                style={{
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.04em',
+                  color: 'var(--text-secondary)',
+                  marginBottom: '10px',
+                }}
+              >
+                Color predeterminado (iniciales)
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+                {AVATAR_COLORS.map((c) => {
+                  const isSelected =
+                    userAvatar?.type === 'color' && userAvatar?.color === c.hex;
+                  return (
+                    <button
+                      key={c.hex}
+                      type="button"
+                      title={c.name}
+                      onClick={() =>
+                        onSaveAvatar({
+                          type: 'color',
+                          color: c.hex,
+                          imageData: userAvatar?.imageData || '',
+                        })
+                      }
+                      style={{
+                        width: '34px',
+                        height: '34px',
+                        borderRadius: '50%',
+                        background: c.hex,
+                        border: isSelected
+                          ? '3px solid #FFFFFF'
+                          : '2px solid rgba(255, 255, 255, 0.2)',
+                        boxShadow: isSelected
+                          ? `0 0 0 2px ${c.hex}`
+                          : 'none',
+                        cursor: 'pointer',
+                        transition: 'transform 0.12s ease',
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={handleAvatarFileUpload}
+              />
+              <button
+                type="button"
+                className="gtl-btn-primary"
+                onClick={() => avatarInputRef.current?.click()}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                }}
+              >
+                <Upload size={16} />
+                <span>Subir foto desde mi PC</span>
+              </button>
+
+              {(userAvatar?.type === 'image' || userAvatar?.imageData) && (
+                <button
+                  type="button"
+                  className="gtl-btn-secondary"
+                  onClick={() =>
+                    onSaveAvatar({
+                      type: 'color',
+                      color: userAvatar?.color || '#06B6D4',
+                      imageData: '',
+                    })
+                  }
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px',
+                  }}
+                >
+                  <RotateCcw size={15} />
+                  <span>Volver a color predeterminado / Quitar foto</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </>
   );
