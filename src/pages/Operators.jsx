@@ -36,6 +36,7 @@ export default function Operators({
   selectedOperatorCode,
   setSelectedOperatorCode,
   userRole = 'admin',
+  onReportOrder,
 }) {
   // Estados de filtros y ordenamiento de la vista general de Operadores
   const [selectedCountry, setSelectedCountry] = useState('Todos los países');
@@ -239,6 +240,7 @@ export default function Operators({
         userRole={userRole}
         onBack={() => setSelectedOperatorCode(null)}
         backLabel="← Volver a la Tabla General de Operadores"
+        onReportOrder={onReportOrder}
       />
     );
   }

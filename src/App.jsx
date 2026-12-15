@@ -22,6 +22,8 @@ import {
   Image as ImageIcon,
   Upload,
   Trash2,
+  Flag,
+  Bell,
 } from 'lucide-react';
 import {
   readExcel,
@@ -40,10 +42,12 @@ import TablaResultados from './pages/TablaResultados';
 import VentasMes from './pages/VentasMes';
 import Planilla from './pages/Planilla';
 import Errores from './pages/Errores';
+import Reportes from './pages/Reportes';
 import PerfilOperador from './pages/PerfilOperador';
 import Usuarios from './pages/Usuarios';
 import Login from './pages/Login';
 import ImportHoursCard from './components/ImportHoursCard';
+import ReportOrderModal from './components/ReportOrderModal';
 import './App.css';
 
 const DEFAULT_SHEET_URL =
@@ -569,9 +573,33 @@ export default function App() {
   const [selectedProfileCode, setSelectedProfileCode] = useState('');
   const [resultsResetTrigger, setResultsResetTrigger] = useState(0);
 
+  // Sistema interno de Reportes de Órdenes + Realtime
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [reportModalInitial, setReportModalInitial] = useState({
+    orderId: '',
+    campaign: '',
+  });
+  const [unreadReportsCount, setUnreadReportsCount] = useState(0);
+  const [reportsRealtimeKey, setReportsRealtimeKey] = useState(0);
+  const [realtimeToast, setRealtimeToast] = useState(null);
+  const toastTimerRef = useRef(null);
+
+  const showRealtimeToast = (title, message) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setRealtimeToast({ id: Date.now(), title, message });
+    toastTimerRef.current = setTimeout(() => {
+      setRealtimeToast(null);
+    }, 6000);
+  };
+
+  const openReportOrderModal = ({ orderId = '', campaign = '' } = {}) => {
+    setReportModalInitial({ orderId, campaign });
+    setShowReportModal(true);
+  };
+
   // Asegurar vista permitida según rol
   useEffect(() => {
-    const publicViews = ['resultados', 'ventasMes', 'errores', 'perfil'];
+    const publicViews = ['resultados', 'ventasMes', 'errores', 'reportes', 'perfil'];
     if (userRole === 'operador') {
       if (!publicViews.includes(activeView)) {
         setActiveView('resultados');
@@ -1155,6 +1183,122 @@ export default function App() {
     return 'Todos';
   }, [userRole, userProfile, operatorDirectory, currentOperatorCode, allTeamLeadersList]);
 
+  const currentOperatorMeta = useMemo(() => {
+    const info = operatorDirectory.get(currentOperatorCode);
+    return {
+      code: currentOperatorCode || userProfile?.username || '',
+      name: info?.operador || userProfile?.username || 'Usuario',
+      teamLeader:
+        userProfile?.team_leader_name ||
+        info?.teamLeader ||
+        defaultTeamLeaderForResults ||
+        'Sin asignar',
+      campaign: info?.campaign || 'PERU',
+    };
+  }, [operatorDirectory, currentOperatorCode, userProfile, defaultTeamLeaderForResults]);
+
+  const loadReportsBadgeCount = async () => {
+    if (!supabase || !session?.user?.id) {
+      setUnreadReportsCount(0);
+      return;
+    }
+
+    try {
+      if (userRole === 'operador') {
+        if (!currentOperatorCode) {
+          setUnreadReportsCount(0);
+          return;
+        }
+        const { count, error } = await supabase
+          .from('order_reports')
+          .select('id', { count: 'exact', head: true })
+          .eq('operator_code', currentOperatorCode)
+          .eq('is_read_by_operator', false)
+          .neq('status', 'PENDIENTE');
+        if (!error) setUnreadReportsCount(count || 0);
+      } else if (userRole === 'tl') {
+        const { data, error } = await supabase
+          .from('order_reports')
+          .select('team_leader')
+          .eq('status', 'PENDIENTE');
+        if (!error && Array.isArray(data)) {
+          const tlKey = normalizeText(
+            userProfile?.team_leader_name || defaultTeamLeaderForResults
+          );
+          const count =
+            tlKey && tlKey !== 'todos'
+              ? data.filter((r) => normalizeText(r.team_leader) === tlKey).length
+              : data.length;
+          setUnreadReportsCount(count);
+        }
+      } else {
+        const { count, error } = await supabase
+          .from('order_reports')
+          .select('id', { count: 'exact', head: true })
+          .eq('status', 'PENDIENTE');
+        if (!error) setUnreadReportsCount(count || 0);
+      }
+    } catch (err) {
+      console.error('Error contando reportes:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (!session?.user?.id || !supabase) return;
+    loadReportsBadgeCount();
+
+    const channel = supabase
+      .channel(`order_reports_realtime_${session.user.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'order_reports' },
+        (payload) => {
+          const row = payload.new || {};
+          if (payload.eventType === 'UPDATE' && userRole === 'operador') {
+            if (
+              cleanOperatorCode(row.operator_code) === currentOperatorCode &&
+              row.status &&
+              row.status !== 'PENDIENTE'
+            ) {
+              showRealtimeToast(
+                'Reporte Respondido',
+                `Tu reporte de la orden ${row.order_id} fue marcado como ${row.status}${
+                  row.tl_response ? `: ${row.tl_response}` : ''
+                }`
+              );
+            }
+          } else if (
+            payload.eventType === 'INSERT' &&
+            (userRole === 'admin' || userRole === 'tl')
+          ) {
+            const tlKey = normalizeText(
+              userProfile?.team_leader_name || defaultTeamLeaderForResults
+            );
+            const matchesTl =
+              userRole === 'admin' ||
+              !tlKey ||
+              tlKey === 'todos' ||
+              normalizeText(row.team_leader) === tlKey;
+            if (matchesTl) {
+              showRealtimeToast(
+                'Nuevo Reporte de Orden',
+                `Nuevo reporte de ${row.operator_name} — Orden ${row.order_id} (${row.report_type})`
+              );
+            }
+          }
+
+          loadReportsBadgeCount();
+          setReportsRealtimeKey((k) => k + 1);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.user?.id, userRole, currentOperatorCode, userProfile?.team_leader_name, defaultTeamLeaderForResults]);
+
   // Filtrado por rol para vistas operativas (Operadores y Team Leaders)
   const roleFilteredRecords = useMemo(() => {
     if (userRole === 'tl' && userProfile?.team_leader_name) {
@@ -1323,6 +1467,37 @@ export default function App() {
               <span className="gtl-nav-text">Errores</span>
             </div>
             <span className="gtl-nav-count">{enrichedFallos.filter((f) => f.isError).length}</span>
+          </div>
+
+          <div
+            className={`gtl-nav-item ${
+              activeView === 'reportes' && !showConfigModal ? 'active' : ''
+            }`}
+            onClick={() => {
+              setActiveView('reportes');
+              setSelectedOperatorCode(null);
+              setShowConfigModal(false);
+              setMobileMenuOpen(false);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            title="Reportes"
+          >
+            <div className="gtl-nav-item-left">
+              <Flag size={17} />
+              <span className="gtl-nav-text">Reportes</span>
+            </div>
+            {unreadReportsCount > 0 && (
+              <span
+                className="gtl-nav-count"
+                style={{
+                  background: '#F43F5E',
+                  color: '#FFFFFF',
+                  fontWeight: 800,
+                }}
+              >
+                {unreadReportsCount}
+              </span>
+            )}
           </div>
 
           {userRole !== 'operador' && (
@@ -1558,6 +1733,22 @@ export default function App() {
           </div>
 
           <div className="gtl-header-actions">
+            <button
+              type="button"
+              className="gtl-btn-primary"
+              onClick={() => openReportOrderModal()}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '7px 13px',
+                fontSize: '12px',
+              }}
+            >
+              <Flag size={14} />
+              <span>Reportar Orden</span>
+            </button>
+
             {userRole !== 'operador' && (
               <span className="gtl-pill">
                 {headerSummary.leads} Leads | Check Global: ${headerSummary.checkUsd.toFixed(2)} USD
@@ -2079,6 +2270,7 @@ export default function App() {
             currentOperatorCode={currentOperatorCode}
             userRole={userRole}
             resetTrigger={resultsResetTrigger}
+            onReportOrder={openReportOrderModal}
           />
         )}
 
@@ -2108,6 +2300,7 @@ export default function App() {
             selectedOperatorCode={selectedOperatorCode}
             setSelectedOperatorCode={setSelectedOperatorCode}
             userRole={userRole}
+            onReportOrder={openReportOrderModal}
           />
         )}
 
@@ -2121,6 +2314,20 @@ export default function App() {
             currentOperatorCode={currentOperatorCode}
             userRole={userRole}
             resetTrigger={resultsResetTrigger}
+            onReportOrder={openReportOrderModal}
+          />
+        )}
+
+        {activeView === 'reportes' && (
+          <Reportes
+            userRole={userRole}
+            currentOperatorCode={currentOperatorMeta.code}
+            currentOperatorName={currentOperatorMeta.name}
+            defaultTeamLeader={defaultTeamLeaderForResults}
+            teamLeadersList={allTeamLeadersList}
+            onOpenReportModal={() => openReportOrderModal()}
+            onReportsChanged={loadReportsBadgeCount}
+            realtimeRefreshKey={reportsRealtimeKey}
           />
         )}
 
@@ -2175,6 +2382,69 @@ export default function App() {
           />
         )}
       </main>
+
+      {showReportModal && (
+        <ReportOrderModal
+          onClose={() => setShowReportModal(false)}
+          operatorCode={currentOperatorMeta.code}
+          operatorName={currentOperatorMeta.name}
+          teamLeader={currentOperatorMeta.teamLeader}
+          defaultCampaign={currentOperatorMeta.campaign}
+          initialOrderId={reportModalInitial.orderId}
+          initialCampaign={reportModalInitial.campaign}
+          onSubmitted={(row) => {
+            showRealtimeToast(
+              'Reporte Enviado',
+              `Orden ${row.order_id} (${row.report_type}) registrada correctamente.`
+            );
+            loadReportsBadgeCount();
+            setReportsRealtimeKey((k) => k + 1);
+          }}
+        />
+      )}
+
+      {realtimeToast && (
+        <div
+          className="gtl-card"
+          style={{
+            position: 'fixed',
+            top: '18px',
+            right: '18px',
+            zIndex: 2200,
+            maxWidth: '380px',
+            marginBottom: 0,
+            borderColor: 'var(--accent-Warm)',
+            boxShadow: '0 14px 36px rgba(0, 0, 0, 0.35)',
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: '10px',
+            padding: '12px 14px',
+          }}
+        >
+          <Bell size={18} color="var(--accent-Warm)" style={{ flexShrink: 0, marginTop: '2px' }} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: '12px', fontWeight: 800, color: 'var(--accent-Warm)', textTransform: 'uppercase' }}>
+              {realtimeToast.title}
+            </div>
+            <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)', marginTop: '2px', lineHeight: 1.4 }}>
+              {realtimeToast.message}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRealtimeToast(null)}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: 'var(--text-muted)',
+              cursor: 'pointer',
+              padding: '2px',
+            }}
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

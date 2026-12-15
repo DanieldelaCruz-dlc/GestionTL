@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Flag } from 'lucide-react';
 import OrderIdButton from './OrderIdButton';
 
 const COUNTRY_FLAGS = {
@@ -108,6 +109,7 @@ export default function OperatorOrdersView({
   userRole = 'operador',
   onBack,
   backLabel = '← Volver a la Tabla General de Operadores',
+  onReportOrder,
 }) {
   const isOperador = String(userRole || '').toLowerCase() === 'operador';
   const [opOrderSearch, setOpOrderSearch] = useState('');
@@ -704,6 +706,29 @@ export default function OperatorOrdersView({
                           actionMode={selectedMode}
                           style={{ padding: '5px 10px', fontSize: '13px' }}
                         />
+
+                        {onReportOrder && orderId && (
+                          <button
+                            type="button"
+                            className="gtl-btn-secondary"
+                            title="Reportar esta orden"
+                            onClick={() =>
+                              onReportOrder({
+                                orderId,
+                                campaign: rec.country || '',
+                              })
+                            }
+                            style={{
+                              padding: '5px 7px',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              color: '#F43F5E',
+                              borderColor: 'rgba(244, 63, 94, 0.3)',
+                            }}
+                          >
+                            <Flag size={13} />
+                          </button>
+                        )}
 
                         {!isOperador && (
                           <select

@@ -77,6 +77,7 @@ export default function TablaResultados({
   currentOperatorCode = '',
   userRole = 'admin',
   resetTrigger = 0,
+  onReportOrder,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCampaign, setSelectedCampaign] = useState('Todas');
@@ -388,6 +389,7 @@ export default function TablaResultados({
         userRole={userRole}
         onBack={() => setSelectedOperatorRow(null)}
         backLabel="← Volver a Tabla de Resultados"
+        onReportOrder={onReportOrder}
       />
     );
   }
