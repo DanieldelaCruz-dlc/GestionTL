@@ -51,6 +51,8 @@ const DEFAULT_SHEET_URL =
 
 const DEFAULT_ERRORS_SHEET_URL =
   'https://docs.google.com/spreadsheets/d/1GfGM3Q_Nqf6juWcJog0ArCRb3CfyrPByPKPtjFvzhRQ/edit?gid=1935832559#gid=1935832559';
+const DEFAULT_ERRORS_TAB = 'DataFallos';
+const DEFAULT_PARAMS_TAB = 'ParametrosAuditoria';
 
 const GLOBAL_BG_OPTIONS = [
   { id: 'rocas', label: 'Rocas Grises' },
@@ -612,9 +614,10 @@ export default function App() {
     }
     return saved;
   });
-  const [errorsSheetUrl, setErrorsSheetUrl] = useState(
-    () => localStorage.getItem('gestiontl_errors_sheet_url') || DEFAULT_ERRORS_SHEET_URL
-  );
+  const [errorsSheetUrl, setErrorsSheetUrl] = useState(() => {
+    const saved = localStorage.getItem('gestiontl_errors_sheet_url');
+    return saved && saved.trim() ? saved.trim() : DEFAULT_ERRORS_SHEET_URL;
+  });
   const [bd1SheetName, setBd1SheetName] = useState(
     () => localStorage.getItem('gestiontl_bd1_tab') || 'BD1'
   );
@@ -625,6 +628,7 @@ export default function App() {
     () => localStorage.getItem('gestiontl_bd3_tab') || 'BD3_Resultados'
   );
   const [loadingSheets, setLoadingSheets] = useState(false);
+  const [sheetsSyncError, setSheetsSyncError] = useState('');
   const [statusMessage, setStatusMessage] = useState({ type: '', text: '' });
 
   const [countryRates, setCountryRates] = useState(() => {
@@ -645,7 +649,10 @@ export default function App() {
 
   useEffect(() => {
     localStorage.setItem('gestiontl_sheet_url', sheetUrl);
-    localStorage.setItem('gestiontl_errors_sheet_url', errorsSheetUrl);
+    localStorage.setItem(
+      'gestiontl_errors_sheet_url',
+      errorsSheetUrl.trim() || DEFAULT_ERRORS_SHEET_URL
+    );
     localStorage.setItem('gestiontl_bd1_tab', bd1SheetName);
     localStorage.setItem('gestiontl_bd2_tab', bd2SheetName);
     localStorage.setItem('gestiontl_bd3_tab', bd3SheetName);
@@ -663,44 +670,65 @@ export default function App() {
   };
 
   const handleSyncGoogleSheets = async (silent = false) => {
-    if (!sheetUrl.trim()) return;
+    const targetSheetUrl = sheetUrl.trim() || DEFAULT_SHEET_URL;
+    const targetErrorsUrl = errorsSheetUrl.trim() || DEFAULT_ERRORS_SHEET_URL;
+
     try {
       setLoadingSheets(true);
+      setSheetsSyncError('');
       if (!silent) setStatusMessage({ type: '', text: '' });
 
-      let rowsBd1 = [];
-      try {
-        rowsBd1 = await fetchGoogleSheet(sheetUrl, bd1SheetName);
-      } catch {
-        const altTab = bd1SheetName === 'BD1' ? 'BD' : 'BD1';
-        rowsBd1 = await fetchGoogleSheet(sheetUrl, altTab);
-      }
-
-      const rowsBd2 = await fetchGoogleSheet(sheetUrl, bd2SheetName);
-
-      let rowsBd3 = [];
-      try {
-        const rawMatrixBd3 = await fetchGoogleSheetRawMatrix(sheetUrl, bd3SheetName);
-        rowsBd3 = parseBd3ResultsMatrix(rawMatrixBd3);
-      } catch {
-        rowsBd3 = [];
-      }
-
-      let rowsFallos = [];
-      let rowsParams = [];
-      if (errorsSheetUrl.trim()) {
+      const fetchBd1Task = async () => {
         try {
-          const rawFallos = await fetchGoogleSheetRawMatrix(errorsSheetUrl, 'DataFallos');
-          rowsFallos = parseDataFallosMatrix(rawFallos);
+          return await fetchGoogleSheet(targetSheetUrl, bd1SheetName);
         } catch {
-          rowsFallos = [];
+          const altTab = bd1SheetName === 'BD1' ? 'BD' : 'BD1';
+          return await fetchGoogleSheet(targetSheetUrl, altTab);
         }
-        try {
-          const rawParams = await fetchGoogleSheetRawMatrix(errorsSheetUrl, 'ParametrosAuditoria');
-          rowsParams = parseParametrosAuditoriaMatrix(rawParams);
-        } catch {
-          rowsParams = [];
-        }
+      };
+
+      const [bd1Res, bd2Res, bd3Res, fallosRes, paramsRes] = await Promise.allSettled([
+        fetchBd1Task(),
+        fetchGoogleSheet(targetSheetUrl, bd2SheetName),
+        fetchGoogleSheetRawMatrix(targetSheetUrl, bd3SheetName).then((raw) =>
+          parseBd3ResultsMatrix(raw)
+        ),
+        fetchGoogleSheetRawMatrix(targetErrorsUrl, DEFAULT_ERRORS_TAB).then((raw) =>
+          parseDataFallosMatrix(raw)
+        ),
+        fetchGoogleSheetRawMatrix(targetErrorsUrl, DEFAULT_PARAMS_TAB).then((raw) =>
+          parseParametrosAuditoriaMatrix(raw)
+        ),
+      ]);
+
+      const rowsBd1 = bd1Res.status === 'fulfilled' ? bd1Res.value : [];
+      const rowsBd2 = bd2Res.status === 'fulfilled' ? bd2Res.value : [];
+      const rowsBd3 = bd3Res.status === 'fulfilled' ? bd3Res.value : [];
+      const rowsFallos = fallosRes.status === 'fulfilled' ? fallosRes.value : [];
+      const rowsParams = paramsRes.status === 'fulfilled' ? paramsRes.value : [];
+
+      const syncErrors = [];
+      if (bd1Res.status === 'rejected') {
+        syncErrors.push(`BD1: ${bd1Res.reason?.message || 'Error de conexión'}`);
+      }
+      if (bd2Res.status === 'rejected') {
+        syncErrors.push(`BD2: ${bd2Res.reason?.message || 'Error de conexión'}`);
+      }
+      if (fallosRes.status === 'rejected') {
+        console.error('Error sincronizando ErroresOperadores (DataFallos):', fallosRes.reason);
+        syncErrors.push(
+          `ErroresOperadores (${DEFAULT_ERRORS_TAB}): ${
+            fallosRes.reason?.message || 'Conexión rechazada (verifica permisos de lectura del Google Sheet)'
+          }`
+        );
+      }
+      if (paramsRes.status === 'rejected') {
+        console.error('Error sincronizando ParametrosAuditoria:', paramsRes.reason);
+        syncErrors.push(
+          `ErroresOperadores (${DEFAULT_PARAMS_TAB}): ${
+            paramsRes.reason?.message || 'Conexión rechazada'
+          }`
+        );
       }
 
       if (rowsBd1.length > 0) {
@@ -732,17 +760,25 @@ export default function App() {
         localStorage.setItem('gestiontl_cache_parametros', JSON.stringify(rowsParams));
       }
 
-      if (!silent) {
+      if (syncErrors.length > 0) {
+        const errMsg = syncErrors.join(' | ');
+        setSheetsSyncError(errMsg);
+        if (!silent) {
+          setStatusMessage({ type: 'error', text: errMsg });
+        }
+      } else if (!silent) {
         setStatusMessage({
           type: 'success',
           text: `Sincronización exitosa: ${rowsBd1.length} BD1, ${rowsBd2.length} BD2, ${rowsBd3.length} BD3, ${rowsFallos.length} fallos y ${rowsParams.length} parámetros.`,
         });
       }
     } catch (error) {
+      const msg = error?.message || 'Error al conectar con Google Sheets.';
+      setSheetsSyncError(msg);
       if (!silent) {
         setStatusMessage({
           type: 'error',
-          text: error.message || 'Error al conectar con Google Sheets.',
+          text: msg,
         });
       }
     } finally {
@@ -1659,6 +1695,34 @@ export default function App() {
             </button>
           </div>
         </header>
+
+        {/* AVISO VISIBLE SI FALLA LA CONEXIÓN CON GOOGLE SHEETS */}
+        {sheetsSyncError && (
+          <div
+            className="gtl-card"
+            style={{
+              background: 'var(--badge-red-bg)',
+              borderColor: 'var(--badge-red-text)',
+              color: 'var(--badge-red-text)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '12px',
+            }}
+          >
+            <div style={{ fontSize: '13px', fontWeight: 700 }}>
+              <strong>Error de sincronización Google Sheets:</strong> {sheetsSyncError}
+            </div>
+            <button
+              type="button"
+              className="gtl-btn-secondary"
+              onClick={() => handleSyncGoogleSheets(false)}
+            >
+              Reintentar
+            </button>
+          </div>
+        )}
 
         {/* AVISO VISIBLE SI FALLA LA CARGA DEL PERFIL */}
         {profileError && (
