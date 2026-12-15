@@ -15,7 +15,6 @@ import {
 import { getFlag } from './Operators';
 import { supabase } from '../utils/supabaseClient';
 import OrderIdButton from '../components/OrderIdButton';
-import ImportBi844HoursModal from '../components/ImportBi844HoursModal';
 import { parseErrorDate } from '../utils/dateUtils';
 
 const DAYS_ARRAY = Array.from({ length: 31 }, (_, i) => i + 1);
@@ -74,6 +73,14 @@ function formatSecondsToHMS(totalSec) {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+function formatSecondsToHHMM(totalSec) {
+  const clamped = Math.max(0, Math.floor(totalSec || 0));
+  const totalMinutes = Math.floor(clamped / 60);
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
 function formatIsoToDDMMYYYY(isoDate) {
   const parts = String(isoDate || '').split('-');
   if (parts.length !== 3) return isoDate || '-';
@@ -117,8 +124,6 @@ export default function PerfilOperador({
   const [hoursLoading, setHoursLoading] = useState(false);
   const [hoursError, setHoursError] = useState('');
   const [monthlyBi4Row, setMonthlyBi4Row] = useState(null);
-  const [showBi844Modal, setShowBi844Modal] = useState(false);
-  const [hoursReloadKey, setHoursReloadKey] = useState(0);
   const [showAvatarModal, setShowAvatarModal] = useState(false);
   const [avatarHover, setAvatarHover] = useState(false);
   const [commercialScope, setCommercialScope] = useState('dia'); // 'dia' | 'mes'
@@ -138,8 +143,6 @@ export default function PerfilOperador({
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
-
-  const canManageHours = userRole === 'admin' || userRole === 'tl';
 
   const activeOperatorCode = useMemo(() => {
     if (userRole === 'operador') {
@@ -413,7 +416,7 @@ export default function PerfilOperador({
     return () => {
       mounted = false;
     };
-  }, [activeOperatorCode, selectedMonth, selectedYear, hoursReloadKey]);
+  }, [activeOperatorCode, selectedMonth, selectedYear]);
 
   const hoursSummary = useMemo(() => {
     let totalSecs = 0;
@@ -435,6 +438,7 @@ export default function PerfilOperador({
       if (dayNum >= 1 && dayNum <= 31) {
         dayMap[dayNum] = {
           totalTime: h.total_time || '00:00:00',
+          hhmm: formatSecondsToHHMM(secs),
           secs,
           isCompliant: secs >= EIGHT_HOURS_SECONDS,
           missingHMS:
@@ -451,8 +455,8 @@ export default function PerfilOperador({
       dayMap,
       workedDays,
       deficientDays,
-      totalHMS: formatSecondsToHMS(totalSecs),
-      avgHMS: formatSecondsToHMS(avgSecs),
+      totalHHMM: formatSecondsToHHMM(totalSecs),
+      avgHHMM: formatSecondsToHHMM(avgSecs),
     };
   }, [hoursData]);
 
@@ -1063,18 +1067,6 @@ export default function PerfilOperador({
               <strong style={{ fontSize: '14px', textTransform: 'uppercase' }}>
                 Planilla de Horas Conectadas — {monthLabel} {selectedYear}
               </strong>
-
-              {canManageHours && (
-                <button
-                  type="button"
-                  className="gtl-btn-primary"
-                  onClick={() => setShowBi844Modal(true)}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                >
-                  <Upload size={15} />
-                  <span>Cargar Horas (BI-844)</span>
-                </button>
-              )}
             </div>
 
             <div className="gtl-kpi-grid" style={{ marginBottom: '16px' }}>
@@ -1088,16 +1080,16 @@ export default function PerfilOperador({
               <div className="gtl-kpi-card">
                 <div className="gtl-kpi-label">Total Horas del Mes</div>
                 <div className="gtl-kpi-value" style={{ fontFamily: 'monospace', color: 'var(--badge-green-text)' }}>
-                  {hoursSummary.totalHMS}
+                  {hoursSummary.totalHHMM}
                 </div>
-                <div className="gtl-kpi-sub">Tiempo total conectado</div>
+                <div className="gtl-kpi-sub">Tiempo total conectado (hh:mm)</div>
               </div>
               <div className="gtl-kpi-card">
                 <div className="gtl-kpi-label">Promedio Diario</div>
                 <div className="gtl-kpi-value" style={{ fontFamily: 'monospace' }}>
-                  {hoursSummary.avgHMS}
+                  {hoursSummary.avgHHMM}
                 </div>
-                <div className="gtl-kpi-sub">Jornada mínima estricta: 08:00:00</div>
+                <div className="gtl-kpi-sub">Jornada mínima estricta: 08:00</div>
               </div>
               <div className="gtl-kpi-card">
                 <div className="gtl-kpi-label">Días Deficientes (&lt; 8h)</div>
@@ -1113,7 +1105,7 @@ export default function PerfilOperador({
                   {hoursSummary.deficientDays}
                 </div>
                 <div className="gtl-kpi-sub">
-                  {hoursSummary.deficientDays === 0 ? 'Sin déficits este mes' : 'Días por debajo de 08:00:00'}
+                  {hoursSummary.deficientDays === 0 ? 'Sin déficits este mes' : 'Días por debajo de 08:00'}
                 </div>
               </div>
             </div>
@@ -1193,7 +1185,7 @@ export default function PerfilOperador({
                           color: 'var(--accent-Warm)',
                         }}
                       >
-                        {hoursSummary.totalHMS}
+                        {hoursSummary.totalHHMM}
                       </td>
                       <td
                         className="gtl-sticky-col gtl-sticky-edge"
@@ -1237,7 +1229,7 @@ export default function PerfilOperador({
                                 : 'var(--badge-red-text)',
                             }}
                           >
-                            {cell.totalTime}
+                            {cell.hhmm}
                           </td>
                         );
                       })}
@@ -1249,13 +1241,6 @@ export default function PerfilOperador({
           </div>
         )}
       </div>
-
-      {showBi844Modal && canManageHours && (
-        <ImportBi844HoursModal
-          onClose={() => setShowBi844Modal(false)}
-          onImported={() => setHoursReloadKey((k) => k + 1)}
-        />
-      )}
 
       {showAvatarModal && isOwnProfile && onSaveAvatar && (
         <div

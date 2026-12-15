@@ -76,6 +76,7 @@ export default function TablaResultados({
   defaultTeamLeader = 'Todos',
   currentOperatorCode = '',
   userRole = 'admin',
+  resetTrigger = 0,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCampaign, setSelectedCampaign] = useState('Todas');
@@ -91,6 +92,10 @@ export default function TablaResultados({
   const [adjustmentsMap, setAdjustmentsMap] = useState({});
   const [savingCode, setSavingCode] = useState('');
   const canEditTime = userRole === 'admin' || userRole === 'tl';
+
+  useEffect(() => {
+    setSelectedOperatorRow(null);
+  }, [resetTrigger]);
 
   useEffect(() => {
     if (!userChangedTLRef.current && defaultTeamLeader) {

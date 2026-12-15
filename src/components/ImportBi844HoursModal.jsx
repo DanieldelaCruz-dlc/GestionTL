@@ -29,27 +29,30 @@ function normalizeHMS(rawVal) {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-function parseBi844MultiDay(text, fallbackDate) {
+function parseBi844Rows(text, importMode, selectedDateIso) {
   if (!text || !text.trim()) return [];
   const lines = text.split(/\r?\n/);
   const dedup = new Map();
-  let currentDate = fallbackDate;
+  let currentDate = selectedDateIso;
 
   for (const rawLine of lines) {
     if (!rawLine.trim()) continue;
-    const cols = rawLine.split('\t').map((c) => c.trim());
+    const cols = rawLine.includes('\t')
+      ? rawLine.split('\t').map((c) => c.trim())
+      : rawLine.trim().split(/\s{2,}/).map((c) => c.trim());
 
-    const dateMatch = rawLine.match(/\b(20\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b/);
+    // 1. Detectar fecha YYYY-MM-DD en cualquier columna (NO hacer continue todavía)
+    const dateMatch = rawLine.match(
+      /(\b20\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b)/
+    );
     if (dateMatch) {
-      currentDate = dateMatch[0];
-      continue;
+      currentDate = dateMatch[1];
     }
 
-    if (cols.some((c) => c.startsWith('~'))) continue;
-
+    // 2. Detectar código de operador en las primeras 3 columnas (0, 1 o 2)
     let opIdx = -1;
     let code = '';
-    for (let c = 0; c < Math.min(cols.length, 2); c++) {
+    for (let c = 0; c < Math.min(cols.length, 3); c++) {
       const found = cleanOpCode(cols[c]);
       if (found) {
         opIdx = c;
@@ -59,15 +62,21 @@ function parseBi844MultiDay(text, fallbackDate) {
     }
     if (!code) continue;
 
+    // 3. Extraer total_time (inmediatamente a la derecha) y save_time (+6 si existe)
     const totalTime = normalizeHMS(cols[opIdx + 1]);
     if (!totalTime || totalTime === '00:00:00') continue;
 
-    const saveTime = normalizeHMS(cols[opIdx + 6]) || '00:00:00';
+    const saveTime = normalizeHMS(cols[opIdx + 6]) || '';
 
-    const key = `${code}__${currentDate}`;
+    // 4. Asignar fecha según modo
+    const workDate = importMode === 'single' ? selectedDateIso : currentDate;
+    if (!workDate) continue;
+
+    // 5. Deduplicar quedándonos con el último registro por (operator_code, work_date)
+    const key = `${code}__${workDate}`;
     dedup.set(key, {
       operator_code: code,
-      work_date: currentDate,
+      work_date: workDate,
       total_time: totalTime,
       save_time: saveTime,
     });
@@ -76,15 +85,31 @@ function parseBi844MultiDay(text, fallbackDate) {
   return Array.from(dedup.values());
 }
 
-export default function ImportBi844HoursModal({ onClose, onImported }) {
-  const [fallbackDate] = useState(() => new Date().toISOString().slice(0, 10));
+const DAYS_OPTIONS = Array.from({ length: 31 }, (_, i) => i + 1);
+
+export default function ImportBi844HoursModal({
+  onClose,
+  onImported,
+  defaultYear,
+  defaultMonth,
+}) {
+  const [importMode, setImportMode] = useState('single'); // 'single' | 'multi'
+  const [selectedDay, setSelectedDay] = useState(() => new Date().getDate());
   const [rawText, setRawText] = useState('');
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState({ type: '', text: '' });
 
+  const targetYear = defaultYear || new Date().getFullYear();
+  const targetMonth = defaultMonth || new Date().getMonth() + 1;
+  const maxDaysInMonth = new Date(targetYear, targetMonth, 0).getDate();
+  const clampedDay = Math.min(selectedDay, maxDaysInMonth);
+  const selectedDateIso = `${targetYear}-${String(targetMonth).padStart(2, '0')}-${String(
+    clampedDay
+  ).padStart(2, '0')}`;
+
   const parsedRows = useMemo(
-    () => parseBi844MultiDay(rawText, fallbackDate),
-    [rawText, fallbackDate]
+    () => parseBi844Rows(rawText, importMode, selectedDateIso),
+    [rawText, importMode, selectedDateIso]
   );
 
   const previewMeta = useMemo(() => {
@@ -92,10 +117,10 @@ export default function ImportBi844HoursModal({ onClose, onImported }) {
     return {
       count: parsedRows.length,
       daysCount: dates.length,
-      minDate: dates[0] || '',
-      maxDate: dates[dates.length - 1] || '',
+      minDate: dates[0] || selectedDateIso,
+      maxDate: dates[dates.length - 1] || selectedDateIso,
     };
-  }, [parsedRows]);
+  }, [parsedRows, selectedDateIso]);
 
   const handleSave = async () => {
     if (!supabase || parsedRows.length === 0) return;
@@ -176,10 +201,10 @@ export default function ImportBi844HoursModal({ onClose, onImported }) {
               }}
             >
               <Clock size={17} color="var(--accent-Warm)" />
-              <span>Cargar Horas (BI-844 Multi-día)</span>
+              <span>Cargar Horas (BI-844)</span>
             </strong>
             <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '3px' }}>
-              Pega directamente la tabla de BI-844 (1 día o rango completo de fechas YYYY-MM-DD).
+              Pega directamente la tabla de BI-844 (día a día o rango completo de fechas).
             </div>
           </div>
 
@@ -192,6 +217,50 @@ export default function ImportBi844HoursModal({ onClose, onImported }) {
             <X size={15} />
             <span>Cerrar</span>
           </button>
+        </div>
+
+        {/* Selector de Modo y Día del mes */}
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: '10px',
+            marginBottom: '12px',
+          }}
+        >
+          <select
+            className="gtl-select"
+            style={{ flex: '1 1 260px', fontWeight: 700 }}
+            value={importMode}
+            onChange={(e) => setImportMode(e.target.value)}
+          >
+            <option value="single">Modo A: Un solo día (Día a día BI-844)</option>
+            <option value="multi">Modo B: Varios días de corrido (Rango BI-844)</option>
+          </select>
+
+          {importMode === 'single' && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                Día del mes:
+              </span>
+              <select
+                className="gtl-select"
+                style={{ width: 'auto', fontWeight: 700 }}
+                value={clampedDay}
+                onChange={(e) => setSelectedDay(Number(e.target.value))}
+              >
+                {DAYS_OPTIONS.filter((d) => d <= maxDaysInMonth).map((d) => (
+                  <option key={d} value={d}>
+                    Día {d}
+                  </option>
+                ))}
+              </select>
+              <span className="gtl-pill" style={{ fontSize: '11px', fontFamily: 'monospace' }}>
+                {selectedDateIso}
+              </span>
+            </div>
+          )}
         </div>
 
         <label
@@ -230,7 +299,9 @@ export default function ImportBi844HoursModal({ onClose, onImported }) {
         >
           <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--accent-Warm)' }}>
             {previewMeta.count > 0
-              ? `Detectados ${previewMeta.count} registros en ${previewMeta.daysCount} días (del ${previewMeta.minDate} al ${previewMeta.maxDate})`
+              ? importMode === 'single'
+                ? `Detectados ${previewMeta.count} operadores para el ${selectedDateIso} — Listo para guardar`
+                : `Detectados ${previewMeta.count} registros en ${previewMeta.daysCount} días (del ${previewMeta.minDate} al ${previewMeta.maxDate}) — Listo para guardar`
               : 'Pega las filas de BI-844 para previsualizar'}
           </span>
 

@@ -18,6 +18,7 @@ import {
   Activity,
   AlertTriangle,
   CalendarDays,
+  Clock,
   Image as ImageIcon,
   Upload,
   Trash2,
@@ -37,6 +38,7 @@ import Operators, { getFlag } from './pages/Operators';
 import TeamLeaders from './pages/TeamLeaders';
 import TablaResultados from './pages/TablaResultados';
 import VentasMes from './pages/VentasMes';
+import Planilla from './pages/Planilla';
 import Errores from './pages/Errores';
 import PerfilOperador from './pages/PerfilOperador';
 import Usuarios from './pages/Usuarios';
@@ -540,6 +542,7 @@ export default function App() {
   const [showConfigModal, setShowConfigModal] = useState(false);
   const [selectedOperatorCode, setSelectedOperatorCode] = useState(null);
   const [selectedProfileCode, setSelectedProfileCode] = useState('');
+  const [resultsResetTrigger, setResultsResetTrigger] = useState(0);
 
   // Asegurar vista permitida según rol
   useEffect(() => {
@@ -1181,8 +1184,10 @@ export default function App() {
             onClick={() => {
               setActiveView('resultados');
               setSelectedOperatorCode(null);
+              setResultsResetTrigger((n) => n + 1);
               setShowConfigModal(false);
               setMobileMenuOpen(false);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             title="Tabla de Resultados"
           >
@@ -1211,6 +1216,26 @@ export default function App() {
             </div>
           </div>
 
+          {(userRole === 'admin' || userRole === 'tl') && (
+            <div
+              className={`gtl-nav-item ${
+                activeView === 'planilla' && !showConfigModal ? 'active' : ''
+              }`}
+              onClick={() => {
+                setActiveView('planilla');
+                setSelectedOperatorCode(null);
+                setShowConfigModal(false);
+                setMobileMenuOpen(false);
+              }}
+              title="Planilla"
+            >
+              <div className="gtl-nav-item-left">
+                <Clock size={17} />
+                <span className="gtl-nav-text">Planilla</span>
+              </div>
+            </div>
+          )}
+
           <div
             className={`gtl-nav-item ${
               activeView === 'errores' && !showConfigModal ? 'active' : ''
@@ -1220,6 +1245,7 @@ export default function App() {
               setSelectedOperatorCode(null);
               setShowConfigModal(false);
               setMobileMenuOpen(false);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             title="Errores"
           >
@@ -1241,6 +1267,7 @@ export default function App() {
                   setSelectedOperatorCode(null);
                   setShowConfigModal(false);
                   setMobileMenuOpen(false);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
                 title="Operadores"
               >
@@ -1260,6 +1287,7 @@ export default function App() {
                   setSelectedOperatorCode(null);
                   setShowConfigModal(false);
                   setMobileMenuOpen(false);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
                 title="Team Leaders"
               >
@@ -1949,6 +1977,7 @@ export default function App() {
             defaultTeamLeader={defaultTeamLeaderForResults}
             currentOperatorCode={currentOperatorCode}
             userRole={userRole}
+            resetTrigger={resultsResetTrigger}
           />
         )}
 
@@ -1963,12 +1992,34 @@ export default function App() {
           />
         )}
 
+        {activeView === 'planilla' && (userRole === 'admin' || userRole === 'tl') && (
+          <Planilla
+            userRole={userRole}
+            defaultTeamLeader={defaultTeamLeaderForResults}
+            operatorDirectoryList={allOperatorsDirectoryList}
+            teamLeadersList={allTeamLeadersList}
+          />
+        )}
+
         {activeView === 'operadores' && userRole !== 'operador' && (
           <Operators
             enrichedRecords={roleFilteredRecords}
             selectedOperatorCode={selectedOperatorCode}
             setSelectedOperatorCode={setSelectedOperatorCode}
             userRole={userRole}
+          />
+        )}
+
+        {activeView === 'operadores' && userRole === 'operador' && (
+          <TablaResultados
+            resultsTableData={resultsTableData}
+            enrichedRecords={enrichedRecords}
+            prevBd3Map={prevBd3Map}
+            teamLeadersList={allTeamLeadersList}
+            defaultTeamLeader={defaultTeamLeaderForResults}
+            currentOperatorCode={currentOperatorCode}
+            userRole={userRole}
+            resetTrigger={resultsResetTrigger}
           />
         )}
 

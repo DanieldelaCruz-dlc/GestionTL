@@ -613,53 +613,53 @@ export default function Errores({
               </div>
 
               <div style={{ overflowX: 'auto' }}>
-                <table className="gtl-table" style={{ tableLayout: 'auto' }}>
+                <table className="gtl-table" style={{ width: '100%', tableLayout: 'auto' }}>
                   <thead>
                     <tr>
                       <th
-                        style={{ textAlign: 'left', cursor: 'pointer', minWidth: '155px', padding: '10px 8px' }}
+                        style={{ textAlign: 'left', cursor: 'pointer', width: '24%', minWidth: '170px', padding: '10px 8px' }}
                         onClick={() => handleTlSort('teamLeader')}
                       >
                         Team Leader {renderSortIcon(tlSortField, 'teamLeader', tlSortDir)}
                       </th>
                       <th
                         title="Fallos de Auditoría"
-                        style={{ textAlign: 'center', cursor: 'pointer', width: '78px', padding: '10px 8px' }}
+                        style={{ textAlign: 'center', cursor: 'pointer', width: '12.6%', padding: '10px 8px' }}
                         onClick={() => handleTlSort('auditoria')}
                       >
                         Auditoría {renderSortIcon(tlSortField, 'auditoria', tlSortDir)}
                       </th>
                       <th
                         title="Fallos de Tipificación"
-                        style={{ textAlign: 'center', cursor: 'pointer', width: '72px', padding: '10px 8px' }}
+                        style={{ textAlign: 'center', cursor: 'pointer', width: '12.6%', padding: '10px 8px' }}
                         onClick={() => handleTlSort('tipificacion')}
                       >
                         Tipif. {renderSortIcon(tlSortField, 'tipificacion', tlSortDir)}
                       </th>
                       <th
                         title="Fallos de Verificación"
-                        style={{ textAlign: 'center', cursor: 'pointer', width: '72px', padding: '10px 8px' }}
+                        style={{ textAlign: 'center', cursor: 'pointer', width: '12.6%', padding: '10px 8px' }}
                         onClick={() => handleTlSort('verificacion')}
                       >
                         Verif. {renderSortIcon(tlSortField, 'verificacion', tlSortDir)}
                       </th>
                       <th
                         title="Total de Fallos"
-                        style={{ textAlign: 'center', cursor: 'pointer', width: '74px', padding: '10px 8px' }}
+                        style={{ textAlign: 'center', cursor: 'pointer', width: '12.6%', padding: '10px 8px' }}
                         onClick={() => handleTlSort('totalFallos')}
                       >
                         Total {renderSortIcon(tlSortField, 'totalFallos', tlSortDir)}
                       </th>
                       <th
                         title="Total de Operadores"
-                        style={{ textAlign: 'center', cursor: 'pointer', width: '72px', padding: '10px 8px' }}
+                        style={{ textAlign: 'center', cursor: 'pointer', width: '12.6%', padding: '10px 8px' }}
                         onClick={() => handleTlSort('totalOperadores')}
                       >
                         Ops {renderSortIcon(tlSortField, 'totalOperadores', tlSortDir)}
                       </th>
                       <th
                         title="% de Descuento"
-                        style={{ textAlign: 'center', cursor: 'pointer', width: '82px', padding: '10px 8px' }}
+                        style={{ textAlign: 'center', cursor: 'pointer', width: '12.6%', padding: '10px 8px' }}
                         onClick={() => handleTlSort('descuentoPct')}
                       >
                         Desc. % {renderSortIcon(tlSortField, 'descuentoPct', tlSortDir)}
@@ -678,7 +678,8 @@ export default function Errores({
                             textAlign: 'left',
                             fontWeight: 700,
                             padding: '10px 8px',
-                            minWidth: '155px',
+                            width: '24%',
+                            minWidth: '170px',
                             textDecoration: 'underline',
                             textDecorationColor: 'var(--accent-Warm)',
                             textUnderlineOffset: '3px',
@@ -686,14 +687,14 @@ export default function Errores({
                         >
                           {row.teamLeader}
                         </td>
-                        <td style={{ textAlign: 'center', padding: '10px 8px' }}>{row.auditoria}</td>
-                        <td style={{ textAlign: 'center', padding: '10px 8px' }}>{row.tipificacion}</td>
-                        <td style={{ textAlign: 'center', padding: '10px 8px' }}>{row.verificacion}</td>
-                        <td style={{ textAlign: 'center', padding: '10px 8px', fontWeight: 800, color: 'var(--badge-red-text)' }}>
+                        <td style={{ textAlign: 'center', padding: '10px 8px', width: '12.6%' }}>{row.auditoria}</td>
+                        <td style={{ textAlign: 'center', padding: '10px 8px', width: '12.6%' }}>{row.tipificacion}</td>
+                        <td style={{ textAlign: 'center', padding: '10px 8px', width: '12.6%' }}>{row.verificacion}</td>
+                        <td style={{ textAlign: 'center', padding: '10px 8px', width: '12.6%', fontWeight: 800, color: 'var(--badge-red-text)' }}>
                           {row.totalFallos}
                         </td>
-                        <td style={{ textAlign: 'center', padding: '10px 8px', fontWeight: 700 }}>{row.totalOperadores}</td>
-                        <td style={{ textAlign: 'center', padding: '10px 8px' }}>
+                        <td style={{ textAlign: 'center', padding: '10px 8px', width: '12.6%', fontWeight: 700 }}>{row.totalOperadores}</td>
+                        <td style={{ textAlign: 'center', padding: '10px 8px', width: '12.6%' }}>
                           <span className={`gtl-badge ${getDiscountBadgeClass(row.descuentoPct)}`}>
                             {row.descuentoPct}%
                           </span>
@@ -703,17 +704,17 @@ export default function Errores({
                   </tbody>
                   <tfoot>
                     <tr>
-                      <td style={{ textAlign: 'left', padding: '10px 8px' }}>
+                      <td style={{ textAlign: 'left', padding: '10px 8px', width: '24%', minWidth: '170px' }}>
                         TOTAL ({resumenTLData.length} TLs)
                       </td>
-                      <td style={{ textAlign: 'center', padding: '10px 8px' }}>{resumenTLTotals.auditoria}</td>
-                      <td style={{ textAlign: 'center', padding: '10px 8px' }}>{resumenTLTotals.tipificacion}</td>
-                      <td style={{ textAlign: 'center', padding: '10px 8px' }}>{resumenTLTotals.verificacion}</td>
-                      <td style={{ textAlign: 'center', padding: '10px 8px', color: 'var(--badge-red-text)' }}>
+                      <td style={{ textAlign: 'center', padding: '10px 8px', width: '12.6%' }}>{resumenTLTotals.auditoria}</td>
+                      <td style={{ textAlign: 'center', padding: '10px 8px', width: '12.6%' }}>{resumenTLTotals.tipificacion}</td>
+                      <td style={{ textAlign: 'center', padding: '10px 8px', width: '12.6%' }}>{resumenTLTotals.verificacion}</td>
+                      <td style={{ textAlign: 'center', padding: '10px 8px', width: '12.6%', color: 'var(--badge-red-text)' }}>
                         {resumenTLTotals.totalFallos}
                       </td>
-                      <td style={{ textAlign: 'center', padding: '10px 8px' }}>{resumenTLTotals.totalOperadores}</td>
-                      <td style={{ textAlign: 'center', padding: '10px 8px' }}>-</td>
+                      <td style={{ textAlign: 'center', padding: '10px 8px', width: '12.6%' }}>{resumenTLTotals.totalOperadores}</td>
+                      <td style={{ textAlign: 'center', padding: '10px 8px', width: '12.6%' }}>-</td>
                     </tr>
                   </tfoot>
                 </table>
