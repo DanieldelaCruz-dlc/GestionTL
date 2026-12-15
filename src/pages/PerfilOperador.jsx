@@ -15,6 +15,7 @@ import {
 import { getFlag } from './Operators';
 import { supabase } from '../utils/supabaseClient';
 import OrderIdButton from '../components/OrderIdButton';
+import ResponsiveErrorCards from '../components/ResponsiveErrorCards';
 import { parseErrorDate } from '../utils/dateUtils';
 
 const DAYS_ARRAY = Array.from({ length: 31 }, (_, i) => i + 1);
@@ -115,7 +116,7 @@ export default function PerfilOperador({
   fallosRecords = [],
   monthlyBi4Summary = [],
   userAvatar = { type: 'color', color: '#06B6D4', imageData: '' },
-  onSaveAvatar,
+  saveUserPreferences,
 }) {
   const [selectedMonth, setSelectedMonth] = useState(() => new Date().getMonth() + 1);
   const [selectedYear, setSelectedYear] = useState(() => new Date().getFullYear());
@@ -196,7 +197,7 @@ export default function PerfilOperador({
 
   const handleAvatarFileUpload = (e) => {
     const file = e.target.files?.[0];
-    if (!file || !onSaveAvatar) return;
+    if (!file || !saveUserPreferences) return;
     const objectUrl = URL.createObjectURL(file);
     const img = new window.Image();
     img.onload = () => {
@@ -222,11 +223,13 @@ export default function PerfilOperador({
           targetSize
         );
 
-        const imageData = canvas.toDataURL('image/jpeg', 0.82);
-        onSaveAvatar({
-          type: 'image',
-          color: userAvatar?.color || '#06B6D4',
-          imageData,
+        const imageData = canvas.toDataURL('image/jpeg', 0.8);
+        saveUserPreferences({
+          avatar: {
+            type: 'image',
+            color: userAvatar?.color || '#06B6D4',
+            imageData,
+          },
         });
       } catch (err) {
         console.error('Error al procesar foto de avatar:', err);
@@ -488,7 +491,7 @@ export default function PerfilOperador({
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
             <div
               onClick={() => {
-                if (isOwnProfile && onSaveAvatar) setShowAvatarModal(true);
+                if (isOwnProfile && saveUserPreferences) setShowAvatarModal(true);
               }}
               onMouseEnter={() => setAvatarHover(true)}
               onMouseLeave={() => setAvatarHover(false)}
@@ -496,7 +499,7 @@ export default function PerfilOperador({
               role={isOwnProfile ? 'button' : undefined}
               tabIndex={isOwnProfile ? 0 : undefined}
               onKeyDown={(e) => {
-                if (isOwnProfile && onSaveAvatar && (e.key === 'Enter' || e.key === ' ')) {
+                if (isOwnProfile && saveUserPreferences && (e.key === 'Enter' || e.key === ' ')) {
                   e.preventDefault();
                   setShowAvatarModal(true);
                 }
@@ -1005,50 +1008,60 @@ export default function PerfilOperador({
 
         {/* SUBVISTA 2: MIS ERRORES */}
         {activeSubView === 'errores' && (
-          <div className="gtl-table-scroll-20">
-            <table className="gtl-table">
-              <thead>
-                <tr>
-                  <th style={{ textAlign: 'center' }}>Fecha</th>
-                  <th style={{ textAlign: 'center' }}>Orden</th>
-                  <th style={{ textAlign: 'center' }}>Tipo</th>
-                  <th style={{ textAlign: 'left' }}>Detalle del Fallo</th>
-                  <th style={{ textAlign: 'left' }}>Explicación / Observación</th>
-                </tr>
-              </thead>
-              <tbody>
-                {operatorMonthFallos.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} style={{ textAlign: 'center', padding: '24px', color: 'var(--text-secondary)' }}>
-                      Sin errores registrados en {monthLabel} {selectedYear}.
-                    </td>
-                  </tr>
-                ) : (
-                  operatorMonthFallos.map((f) => (
-                    <tr key={f.id}>
-                      <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{f.formattedDate || f.fecha}</td>
-                      <td style={{ textAlign: 'center' }}>
-                        <OrderIdButton orderId={f.orderId} userRole={userRole} />
-                      </td>
-                      <td style={{ textAlign: 'center' }}>
-                        <span
-                          className={`gtl-badge ${
-                            f.isError ? 'gtl-badge-red' : 'gtl-badge-green'
-                          }`}
-                        >
-                          {f.categoriaLabel}
-                        </span>
-                      </td>
-                      <td style={{ textAlign: 'left', fontWeight: 600 }}>{f.detalleFallo || '-'}</td>
-                      <td style={{ textAlign: 'left', color: 'var(--text-secondary)' }}>
-                        {f.explicacion || '-'}
-                      </td>
+          <>
+            <div className="gtl-desktop-error-table">
+              <div className="gtl-table-scroll-20">
+                <table className="gtl-table">
+                  <thead>
+                    <tr>
+                      <th style={{ textAlign: 'center' }}>Fecha</th>
+                      <th style={{ textAlign: 'center' }}>Orden</th>
+                      <th style={{ textAlign: 'center' }}>Tipo</th>
+                      <th style={{ textAlign: 'left' }}>Detalle del Fallo</th>
+                      <th style={{ textAlign: 'left' }}>Explicación / Observación</th>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  </thead>
+                  <tbody>
+                    {operatorMonthFallos.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} style={{ textAlign: 'center', padding: '24px', color: 'var(--text-secondary)' }}>
+                          Sin errores registrados en {monthLabel} {selectedYear}.
+                        </td>
+                      </tr>
+                    ) : (
+                      operatorMonthFallos.map((f) => (
+                        <tr key={f.id}>
+                          <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{f.formattedDate || f.fecha}</td>
+                          <td style={{ textAlign: 'center' }}>
+                            <OrderIdButton orderId={f.orderId} userRole={userRole} />
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            <span
+                              className={`gtl-badge ${
+                                f.isError ? 'gtl-badge-red' : 'gtl-badge-green'
+                              }`}
+                            >
+                              {f.categoriaLabel}
+                            </span>
+                          </td>
+                          <td style={{ textAlign: 'left', fontWeight: 600 }}>{f.detalleFallo || '-'}</td>
+                          <td style={{ textAlign: 'left', color: 'var(--text-secondary)' }}>
+                            {f.explicacion || '-'}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <ResponsiveErrorCards
+              items={operatorMonthFallos}
+              userRole={userRole}
+              emptyMessage={`Sin errores registrados en ${monthLabel} ${selectedYear}.`}
+            />
+          </>
         )}
 
         {/* SUBVISTA 3: HORAS CONECTADAS (PLANILLA 1..31 + REGLA ESTRICTA 8H) */}
@@ -1242,7 +1255,7 @@ export default function PerfilOperador({
         )}
       </div>
 
-      {showAvatarModal && isOwnProfile && onSaveAvatar && (
+      {showAvatarModal && isOwnProfile && saveUserPreferences && (
         <div
           style={{
             position: 'fixed',
@@ -1347,10 +1360,12 @@ export default function PerfilOperador({
                       type="button"
                       title={c.name}
                       onClick={() =>
-                        onSaveAvatar({
-                          type: 'color',
-                          color: c.hex,
-                          imageData: userAvatar?.imageData || '',
+                        saveUserPreferences({
+                          avatar: {
+                            type: 'color',
+                            color: c.hex,
+                            imageData: userAvatar?.imageData || '',
+                          },
                         })
                       }
                       style={{
@@ -1402,10 +1417,12 @@ export default function PerfilOperador({
                   type="button"
                   className="gtl-btn-secondary"
                   onClick={() =>
-                    onSaveAvatar({
-                      type: 'color',
-                      color: userAvatar?.color || '#06B6D4',
-                      imageData: '',
+                    saveUserPreferences({
+                      avatar: {
+                        type: 'color',
+                        color: userAvatar?.color || '#06B6D4',
+                        imageData: '',
+                      },
                     })
                   }
                   style={{

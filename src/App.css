@@ -1303,7 +1303,25 @@ body {
   background: rgba(6, 182, 212, 0.14);
 }
 
+.gtl-desktop-error-table {
+  display: block;
+}
+
+.gtl-mobile-error-cards {
+  display: none;
+}
+
 @media (max-width: 1024px) {
+  .gtl-desktop-error-table {
+    display: none;
+  }
+
+  .gtl-mobile-error-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
   .gtl-table.gtl-table-compact thead th,
 .gtl-table.gtl-table-compact td,
 .gtl-table.gtl-table-compact tfoot td {

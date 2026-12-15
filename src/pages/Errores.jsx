@@ -27,6 +27,7 @@ import {
   Cell,
 } from 'recharts';
 import OrderIdButton from '../components/OrderIdButton';
+import ResponsiveErrorCards from '../components/ResponsiveErrorCards';
 import { parseErrorDate } from '../utils/dateUtils';
 
 const MONTHS = [
@@ -1180,57 +1181,67 @@ export default function Errores({
                   ))}
                 </div>
 
-                <div className="gtl-table-scroll-20">
-                  <table className="gtl-table">
-                    <thead>
-                      <tr>
-                        <th style={{ textAlign: 'center' }}>Fecha</th>
-                        <th style={{ textAlign: 'center' }}>ID / Index</th>
-                        <th style={{ textAlign: 'center' }}>Tipo / Substatus</th>
-                        <th style={{ textAlign: 'left' }}>Detalle / Explicación / Comentario</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {selectedOpDetail.orders.filter(
-                        (o) => opCategoryTab === 'all' || o.categoria === opCategoryTab
-                      ).length === 0 ? (
+                <div className="gtl-desktop-error-table">
+                  <div className="gtl-table-scroll-20">
+                    <table className="gtl-table">
+                      <thead>
                         <tr>
-                          <td colSpan={4} style={{ textAlign: 'center', padding: '20px', color: 'var(--text-secondary)' }}>
-                            Sin fallos en esta categoría.
-                          </td>
+                          <th style={{ textAlign: 'center' }}>Fecha</th>
+                          <th style={{ textAlign: 'center' }}>ID / Index</th>
+                          <th style={{ textAlign: 'center' }}>Tipo / Substatus</th>
+                          <th style={{ textAlign: 'left' }}>Detalle / Explicación / Comentario</th>
                         </tr>
-                      ) : (
-                        selectedOpDetail.orders
-                          .filter((o) => opCategoryTab === 'all' || o.categoria === opCategoryTab)
-                          .map((ord) => (
-                            <tr key={ord.id}>
-                              <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{ord.formattedDate || ord.fecha}</td>
-                              <td style={{ textAlign: 'center' }}>
-                                <OrderIdButton orderId={ord.orderId} userRole={userRole} />
-                              </td>
-                              <td style={{ textAlign: 'center' }}>
-                                <span
-                                  className={`gtl-badge ${
-                                    ord.isError ? 'gtl-badge-red' : 'gtl-badge-green'
-                                  }`}
-                                >
-                                  {ord.categoriaLabel}
-                                </span>
-                                {ord.detalleFallo && (
-                                  <div style={{ fontSize: '11px', fontWeight: 700, marginTop: '4px' }}>
-                                    {ord.detalleFallo}
-                                  </div>
-                                )}
-                              </td>
-                              <td style={{ textAlign: 'left', lineHeight: 1.5, color: 'var(--text-secondary)' }}>
-                                {ord.explicacion || ord.detalleFallo || '-'}
-                              </td>
-                            </tr>
-                          ))
-                      )}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {selectedOpDetail.orders.filter(
+                          (o) => opCategoryTab === 'all' || o.categoria === opCategoryTab
+                        ).length === 0 ? (
+                          <tr>
+                            <td colSpan={4} style={{ textAlign: 'center', padding: '20px', color: 'var(--text-secondary)' }}>
+                              Sin fallos en esta categoría.
+                            </td>
+                          </tr>
+                        ) : (
+                          selectedOpDetail.orders
+                            .filter((o) => opCategoryTab === 'all' || o.categoria === opCategoryTab)
+                            .map((ord) => (
+                              <tr key={ord.id}>
+                                <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{ord.formattedDate || ord.fecha}</td>
+                                <td style={{ textAlign: 'center' }}>
+                                  <OrderIdButton orderId={ord.orderId} userRole={userRole} />
+                                </td>
+                                <td style={{ textAlign: 'center' }}>
+                                  <span
+                                    className={`gtl-badge ${
+                                      ord.isError ? 'gtl-badge-red' : 'gtl-badge-green'
+                                    }`}
+                                  >
+                                    {ord.categoriaLabel}
+                                  </span>
+                                  {ord.detalleFallo && (
+                                    <div style={{ fontSize: '11px', fontWeight: 700, marginTop: '4px' }}>
+                                      {ord.detalleFallo}
+                                    </div>
+                                  )}
+                                </td>
+                                <td style={{ textAlign: 'left', lineHeight: 1.5, color: 'var(--text-secondary)' }}>
+                                  {ord.explicacion || ord.detalleFallo || '-'}
+                                </td>
+                              </tr>
+                            ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
+
+                <ResponsiveErrorCards
+                  items={selectedOpDetail.orders.filter(
+                    (o) => opCategoryTab === 'all' || o.categoria === opCategoryTab
+                  )}
+                  userRole={userRole}
+                  emptyMessage="Sin fallos en esta categoría."
+                />
               </div>
             )}
           </>

@@ -296,24 +296,52 @@ function ReindeerLoader({ subtitle = 'Cargando datos operativos...' }) {
   );
 }
 
+const DEFAULT_AVATAR = { type: 'color', color: '#06B6D4', imageData: '' };
+const DEFAULT_UI_PREFS = {
+  theme: 'light',
+  bgPreset: 'rocas',
+  customBg: '',
+  avatar: DEFAULT_AVATAR,
+};
+
+function normalizeBgPreset(raw) {
+  const val = String(raw || '').trim().toLowerCase();
+  if (!val || val === 'rocas grises' || val === 'rocas') return 'rocas';
+  if (val === 'aurora tech' || val === 'aurora') return 'aurora';
+  if (val === 'minimalista') return 'minimalista';
+  if (val === 'custom') return 'custom';
+  return 'rocas';
+}
+
+function normalizeUiPrefs(rawPrefs) {
+  const p = rawPrefs && typeof rawPrefs === 'object' ? rawPrefs : {};
+  const customBg = typeof p.customBg === 'string' ? p.customBg : '';
+  let bgPreset = normalizeBgPreset(p.bgPreset);
+  if (bgPreset === 'custom' && !customBg) bgPreset = 'rocas';
+  const avatarObj = p.avatar && typeof p.avatar === 'object' ? p.avatar : {};
+  return {
+    theme: p.theme === 'dark' ? 'dark' : 'light',
+    bgPreset,
+    customBg,
+    avatar: {
+      type: avatarObj.type === 'image' && avatarObj.imageData ? 'image' : 'color',
+      color: avatarObj.color || '#06B6D4',
+      imageData: avatarObj.imageData || '',
+    },
+  };
+}
+
 export default function App() {
-  const [theme, setTheme] = useState(
-    () => localStorage.getItem('gestiontl_theme') || 'dark'
-  );
+  const [theme, setTheme] = useState('light');
   const [bgMode, setBgMode] = useState('rocas');
   const [customBgData, setCustomBgData] = useState('');
-  const [userAvatar, setUserAvatar] = useState({
-    type: 'color',
-    color: '#06B6D4',
-    imageData: '',
-  });
+  const [userAvatar, setUserAvatar] = useState(DEFAULT_AVATAR);
   const [showBgMenu, setShowBgMenu] = useState(false);
   const customBgInputRef = useRef(null);
   const bgMenuRef = useRef(null);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('gestiontl_theme', theme);
   }, [theme]);
 
   useEffect(() => {
@@ -326,6 +354,51 @@ export default function App() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  // Autenticación y Perfil Supabase
+  const [session, setSession] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [userProfile, setUserProfile] = useState(null);
+  const [profileError, setProfileError] = useState('');
+  const [loginNotice, setLoginNotice] = useState('');
+  const [tlOverrides, setTlOverrides] = useState([]);
+  const [monthlyBi4Summary, setMonthlyBi4Summary] = useState([]);
+
+  const applyUiPrefsToState = (rawPrefs) => {
+    const normalized = normalizeUiPrefs(rawPrefs);
+    setTheme(normalized.theme);
+    setBgMode(normalized.bgPreset);
+    setCustomBgData(normalized.customBg);
+    setUserAvatar(normalized.avatar);
+    return normalized;
+  };
+
+  const resetVisualDefaults = () => {
+    applyUiPrefsToState(DEFAULT_UI_PREFS);
+  };
+
+  const saveUserPreferences = async (partialPrefs) => {
+    const currentPrefs = {
+      theme,
+      bgPreset: bgMode,
+      customBg: customBgData,
+      avatar: userAvatar,
+    };
+    const nextPrefs = applyUiPrefsToState({ ...currentPrefs, ...partialPrefs });
+    setUserProfile((prev) =>
+      prev ? { ...prev, ui_preferences: nextPrefs } : prev
+    );
+
+    if (supabase && session?.user?.id) {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ ui_preferences: nextPrefs })
+        .eq('id', session.user.id);
+      if (error) {
+        console.error('Error guardando ui_preferences en Supabase:', error);
+      }
+    }
+  };
+
   const handleCustomBgUpload = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -333,7 +406,7 @@ export default function App() {
     const img = new window.Image();
     img.onload = () => {
       try {
-        const maxWidth = 1920;
+        const maxWidth = 1280;
         const scale = img.width > maxWidth ? maxWidth / img.width : 1;
         const targetWidth = Math.round(img.width * scale);
         const targetHeight = Math.round(img.height * scale);
@@ -344,11 +417,8 @@ export default function App() {
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
 
-        const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.78);
-        localStorage.setItem(`gestiontl_custom_bg_${userStorageKey}`, compressedDataUrl);
-        localStorage.setItem(`gestiontl_bg_${userStorageKey}`, 'custom');
-        setCustomBgData(compressedDataUrl);
-        setBgMode('custom');
+        const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.72);
+        saveUserPreferences({ bgPreset: 'custom', customBg: compressedDataUrl });
         setShowBgMenu(false);
       } catch (err) {
         console.error('Error al comprimir/guardar imagen de fondo:', err);
@@ -366,70 +436,7 @@ export default function App() {
 
   const handleRemoveCustomBg = (e) => {
     e.stopPropagation();
-    localStorage.removeItem(`gestiontl_custom_bg_${userStorageKey}`);
-    setCustomBgData('');
-    if (bgMode === 'custom') {
-      handleSelectBgMode('rocas');
-    }
-  };
-
-  // Autenticación y Perfil Supabase
-  const [session, setSession] = useState(null);
-  const [authLoading, setAuthLoading] = useState(true);
-  const [userProfile, setUserProfile] = useState(null);
-  const [profileError, setProfileError] = useState('');
-  const [loginNotice, setLoginNotice] = useState('');
-  const [tlOverrides, setTlOverrides] = useState([]);
-  const [monthlyBi4Summary, setMonthlyBi4Summary] = useState([]);
-
-  const userStorageKey =
-    session?.user?.id || userProfile?.operator_code || 'guest';
-
-  // Cargar fondo y avatar independientes por usuario
-  useEffect(() => {
-    const savedBg = localStorage.getItem(`gestiontl_bg_${userStorageKey}`) || 'rocas';
-    const savedCustom =
-      localStorage.getItem(`gestiontl_custom_bg_${userStorageKey}`) || '';
-    setBgMode(savedBg === 'custom' && !savedCustom ? 'rocas' : savedBg);
-    setCustomBgData(savedCustom);
-
-    try {
-      const rawAvatar = localStorage.getItem(`gestiontl_avatar_${userStorageKey}`);
-      if (rawAvatar) {
-        const parsed = JSON.parse(rawAvatar);
-        setUserAvatar({
-          type: parsed?.type === 'image' && parsed?.imageData ? 'image' : 'color',
-          color: parsed?.color || '#06B6D4',
-          imageData: parsed?.imageData || '',
-        });
-      } else {
-        setUserAvatar({ type: 'color', color: '#06B6D4', imageData: '' });
-      }
-    } catch {
-      setUserAvatar({ type: 'color', color: '#06B6D4', imageData: '' });
-    }
-  }, [userStorageKey]);
-
-  const handleSelectBgMode = (nextMode) => {
-    setBgMode(nextMode);
-    localStorage.setItem(`gestiontl_bg_${userStorageKey}`, nextMode);
-  };
-
-  const handleSaveAvatar = (nextAvatar) => {
-    const normalized = {
-      type: nextAvatar?.type === 'image' && nextAvatar?.imageData ? 'image' : 'color',
-      color: nextAvatar?.color || '#06B6D4',
-      imageData: nextAvatar?.imageData || '',
-    };
-    setUserAvatar(normalized);
-    try {
-      localStorage.setItem(
-        `gestiontl_avatar_${userStorageKey}`,
-        JSON.stringify(normalized)
-      );
-    } catch (err) {
-      console.error('Error guardando avatar en localStorage:', err);
-    }
+    saveUserPreferences({ bgPreset: 'rocas', customBg: '' });
   };
 
   useEffect(() => {
@@ -455,6 +462,7 @@ export default function App() {
         if (!nextSession) {
           setUserProfile(null);
           setProfileError('');
+          resetVisualDefaults();
           setAuthLoading(false);
         }
       }
@@ -473,7 +481,7 @@ export default function App() {
 
     const { data, error } = await supabase
       .from('profiles')
-      .select('id, username, role, operator_code, team_leader_name, deleted_at')
+      .select('id, username, role, operator_code, team_leader_name, deleted_at, ui_preferences')
       .eq('id', user.id)
       .maybeSingle();
 
@@ -483,21 +491,25 @@ export default function App() {
         ? `${error.message || 'Error desconocido'}${error.code ? ` (Código: ${error.code})` : ''}`
         : `No se encontró registro en public.profiles para id=${user.id} (verifica políticas RLS o existencia de la fila).`;
       setProfileError(detail);
+      resetVisualDefaults();
       setUserProfile({
         username: user.email?.split('@')[0] || 'Usuario',
         role: 'operador',
         operator_code: '',
         team_leader_name: '',
+        ui_preferences: DEFAULT_UI_PREFS,
       });
     } else if (data.deleted_at) {
       setLoginNotice('Esta cuenta ha sido desactivada por el administrador.');
       await supabase.auth.signOut();
       setSession(null);
       setUserProfile(null);
+      resetVisualDefaults();
       setAuthLoading(false);
       return;
     } else {
       setLoginNotice('');
+      const appliedPrefs = applyUiPrefsToState(data.ui_preferences);
       setUserProfile({
         username:
           String(data.username || '').trim() ||
@@ -506,6 +518,7 @@ export default function App() {
         role: String(data.role || 'operador').trim().toLowerCase(),
         operator_code: cleanOperatorCode(data.operator_code),
         team_leader_name: String(data.team_leader_name || '').trim(),
+        ui_preferences: appliedPrefs,
       });
     }
     setAuthLoading(false);
@@ -855,6 +868,7 @@ export default function App() {
     }
     setSession(null);
     setUserProfile(null);
+    resetVisualDefaults();
   };
 
   // Mapa de overrides de Team Leader desde Supabase (prioridad sobre BD2)
@@ -1592,7 +1606,7 @@ export default function App() {
                       key={opt.id}
                       type="button"
                       onClick={() => {
-                        handleSelectBgMode(opt.id);
+                        saveUserPreferences({ bgPreset: opt.id });
                         setShowBgMenu(false);
                       }}
                       style={{
@@ -1627,7 +1641,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => {
-                          handleSelectBgMode('custom');
+                          saveUserPreferences({ bgPreset: 'custom' });
                           setShowBgMenu(false);
                         }}
                         style={{
@@ -1698,7 +1712,11 @@ export default function App() {
 
             <button
               className="gtl-theme-btn"
-              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+              onClick={() =>
+                saveUserPreferences({
+                  theme: theme === 'dark' ? 'light' : 'dark',
+                })
+              }
             >
               {theme === 'dark' ? (
                 <>
@@ -2146,7 +2164,7 @@ export default function App() {
             fallosRecords={enrichedFallos}
             monthlyBi4Summary={monthlyBi4Summary}
             userAvatar={userAvatar}
-            onSaveAvatar={handleSaveAvatar}
+            saveUserPreferences={saveUserPreferences}
           />
         )}
 
