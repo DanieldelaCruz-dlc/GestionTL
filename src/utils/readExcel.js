@@ -322,6 +322,30 @@ export function parseBd3ResultsMatrix(rawRows) {
   return Array.from(blockMap.values());
 }
 
+function cleanFallosUser(rawCode) {
+  const str = String(rawCode ?? '').replace(/\s+/g, '').trim().toUpperCase();
+  if (!str) return '';
+  const match = str.match(/(PEROP1AM|CO-OPERATOR|VE-OPERATOR|PERHR1AM)[A-Z0-9-]*-\d+/i);
+  if (match) {
+    let code = match[0].toUpperCase();
+    if (code.startsWith('CO-OPERATOR-')) {
+      const inner = code.slice('CO-OPERATOR-'.length);
+      if (/^(PEROP|PERHR)[A-Z0-9]*-\d+$/i.test(inner)) {
+        code = inner;
+      }
+    }
+    return code;
+  }
+  return str;
+}
+
+function cleanOrderId(rawVal) {
+  const str = String(rawVal ?? '').trim();
+  if (!str) return '';
+  const digits = str.replace(/[^\d]/g, '');
+  return digits || str;
+}
+
 // 7. Parsear pestaña DataFallos (3 bloques paralelos desde fila 5 en adelante, índice 4)
 export function parseDataFallosMatrix(rawRows) {
   if (!Array.isArray(rawRows) || rawRows.length <= 4) return [];
