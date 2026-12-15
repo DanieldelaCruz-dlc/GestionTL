@@ -6,12 +6,16 @@ import {
   KeyRound,
   RefreshCw,
   Search,
-  Check,
   X,
   AlertCircle,
   CheckCircle2,
   Eye,
   EyeOff,
+  Trash2,
+  RotateCcw,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import { supabase } from '../utils/supabaseClient';
 
@@ -42,10 +46,13 @@ const ROLE_BADGE_MAP = {
   },
 };
 
-export default function Usuarios({ onProfilesChanged }) {
+export default function Usuarios({ currentUserId = '', onProfilesChanged }) {
   const [profiles, setProfiles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeTab, setActiveTab] = useState('activos'); // 'activos' | 'papelera'
+  const [sortField, setSortField] = useState('username'); // 'username' | 'role' | 'operator_code' | 'team_leader_name'
+  const [sortDir, setSortDir] = useState('asc');
   const [feedback, setFeedback] = useState({ type: '', text: '' });
 
   // Crear nuevo usuario
@@ -59,13 +66,16 @@ export default function Usuarios({ onProfilesChanged }) {
     team_leader_name: '',
   });
 
-  // Editar perfil existente
-  const [editingId, setEditingId] = useState(null);
+  // Editar perfil existente (modal completo)
+  const [editingUser, setEditingUser] = useState(null);
   const [editForm, setEditForm] = useState({
+    username: '',
+    operator_code: '',
     role: 'operador',
     team_leader_name: '',
   });
   const [savingEdit, setSavingEdit] = useState(false);
+  const [togglingTrashId, setTogglingTrashId] = useState('');
 
   // Cambiar contraseña
   const [pwdTargetUser, setPwdTargetUser] = useState(null);
@@ -80,8 +90,8 @@ export default function Usuarios({ onProfilesChanged }) {
     try {
       const { data, error } = await supabase
         .from('profiles')
-        .select('id, username, role, operator_code, team_leader_name, password_visible')
-        .order('role');
+        .select('id, username, role, operator_code, team_leader_name, password_visible, deleted_at')
+        .order('username', { ascending: true });
 
       if (error) throw error;
       setProfiles(data || []);
@@ -100,10 +110,23 @@ export default function Usuarios({ onProfilesChanged }) {
     fetchProfiles();
   }, []);
 
+  const activeCount = useMemo(
+    () => profiles.filter((p) => !p.deleted_at).length,
+    [profiles]
+  );
+
+  const trashCount = useMemo(
+    () => profiles.filter((p) => Boolean(p.deleted_at)).length,
+    [profiles]
+  );
+
   const filteredProfiles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return profiles;
-    return profiles.filter((p) => {
+    const list = profiles.filter((p) => {
+      const isTrashed = Boolean(p.deleted_at);
+      if (activeTab === 'activos' && isTrashed) return false;
+      if (activeTab === 'papelera' && !isTrashed) return false;
+      if (!q) return true;
       return (
         String(p.username || '').toLowerCase().includes(q) ||
         String(p.role || '').toLowerCase().includes(q) ||
@@ -111,7 +134,45 @@ export default function Usuarios({ onProfilesChanged }) {
         String(p.team_leader_name || '').toLowerCase().includes(q)
       );
     });
-  }, [profiles, searchQuery]);
+
+    return [...list].sort((a, b) => {
+      const getVal = (item) => {
+        if (sortField === 'operator_code') {
+          return String(item.operator_code || item.username || '').trim();
+        }
+        if (sortField === 'team_leader_name') {
+          return String(item.team_leader_name || '').trim();
+        }
+        return String(item[sortField] || '').trim();
+      };
+
+      const cmp = getVal(a).localeCompare(getVal(b), 'es', {
+        numeric: true,
+        sensitivity: 'base',
+      });
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+  }, [profiles, searchQuery, activeTab, sortField, sortDir]);
+
+  const handleSort = (field) => {
+    if (sortField === field) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortField(field);
+      setSortDir('asc');
+    }
+  };
+
+  const renderSortIcon = (field) => {
+    if (sortField !== field) {
+      return <ArrowUpDown size={13} style={{ marginLeft: '4px', opacity: 0.55, verticalAlign: 'middle' }} />;
+    }
+    return sortDir === 'asc' ? (
+      <ArrowUp size={13} style={{ marginLeft: '4px', color: 'var(--accent-Warm)', verticalAlign: 'middle' }} />
+    ) : (
+      <ArrowDown size={13} style={{ marginLeft: '4px', color: 'var(--accent-Warm)', verticalAlign: 'middle' }} />
+    );
+  };
 
   const handleCreateUser = async (e) => {
     e.preventDefault();
@@ -156,40 +217,43 @@ export default function Usuarios({ onProfilesChanged }) {
     }
   };
 
-  const startEdit = (profile) => {
-    setEditingId(profile.id);
+  const openEditModal = (profile) => {
+    setEditingUser(profile);
     setEditForm({
+      username: profile.username || '',
+      operator_code:
+        profile.operator_code || String(profile.username || '').toUpperCase(),
       role: profile.role || 'operador',
       team_leader_name: profile.team_leader_name || '',
     });
   };
 
-  const handleSaveEdit = async (profile) => {
-    if (!supabase) return;
+  const handleSaveEdit = async (e) => {
+    e.preventDefault();
+    if (!supabase || !editingUser) return;
     setSavingEdit(true);
     setFeedback({ type: '', text: '' });
 
     try {
-      const autoCode = String(profile.operator_code || profile.username || '')
-        .trim()
-        .toUpperCase();
+      const cleanUsername = editForm.username.trim();
+      const cleanCode =
+        editForm.operator_code.trim().toUpperCase() || cleanUsername.toUpperCase();
 
-      const { error } = await supabase
-        .from('profiles')
-        .update({
-          role: editForm.role,
-          operator_code: autoCode || null,
-          team_leader_name: editForm.team_leader_name.trim() || null,
-        })
-        .eq('id', profile.id);
+      const { error } = await supabase.rpc('admin_update_user_identity', {
+        p_user_id: editingUser.id,
+        p_new_username: cleanUsername,
+        p_new_operator_code: cleanCode || null,
+        p_new_role: editForm.role,
+        p_new_tl: editForm.team_leader_name.trim() || null,
+      });
 
       if (error) throw error;
 
       setFeedback({
         type: 'success',
-        text: 'Perfil actualizado correctamente.',
+        text: `Usuario "${cleanUsername}" actualizado correctamente.`,
       });
-      setEditingId(null);
+      setEditingUser(null);
       await fetchProfiles();
       if (onProfilesChanged) onProfilesChanged();
     } catch (err) {
@@ -200,6 +264,67 @@ export default function Usuarios({ onProfilesChanged }) {
       });
     } finally {
       setSavingEdit(false);
+    }
+  };
+
+  const handleMoveToTrash = async (profile) => {
+    if (!supabase) return;
+    const confirmed = window.confirm(
+      `¿Enviar a la papelera al usuario "${profile.username}"? No podrá iniciar sesión hasta restaurarlo.`
+    );
+    if (!confirmed) return;
+
+    setTogglingTrashId(profile.id);
+    setFeedback({ type: '', text: '' });
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ deleted_at: new Date().toISOString() })
+        .eq('id', profile.id);
+      if (error) throw error;
+
+      setFeedback({
+        type: 'success',
+        text: `Usuario "${profile.username}" enviado a la papelera.`,
+      });
+      await fetchProfiles();
+      if (onProfilesChanged) onProfilesChanged();
+    } catch (err) {
+      console.error('Error al enviar a papelera:', err);
+      setFeedback({
+        type: 'error',
+        text: err?.message || 'No se pudo enviar el usuario a la papelera.',
+      });
+    } finally {
+      setTogglingTrashId('');
+    }
+  };
+
+  const handleRestoreUser = async (profile) => {
+    if (!supabase) return;
+    setTogglingTrashId(profile.id);
+    setFeedback({ type: '', text: '' });
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ deleted_at: null })
+        .eq('id', profile.id);
+      if (error) throw error;
+
+      setFeedback({
+        type: 'success',
+        text: `Usuario "${profile.username}" restaurado a Activos.`,
+      });
+      await fetchProfiles();
+      if (onProfilesChanged) onProfilesChanged();
+    } catch (err) {
+      console.error('Error al restaurar usuario:', err);
+      setFeedback({
+        type: 'error',
+        text: err?.message || 'No se pudo restaurar el usuario.',
+      });
+    } finally {
+      setTogglingTrashId('');
     }
   };
 
@@ -538,9 +663,38 @@ export default function Usuarios({ onProfilesChanged }) {
             marginBottom: '14px',
           }}
         >
-          <strong style={{ fontSize: '13px', textTransform: 'uppercase' }}>
-            Usuarios Registrados ({filteredProfiles.length})
-          </strong>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            <strong style={{ fontSize: '13px', textTransform: 'uppercase' }}>
+              Usuarios Registrados ({filteredProfiles.length})
+            </strong>
+
+            <div style={{ display: 'inline-flex', gap: '6px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={`gtl-btn-secondary ${activeTab === 'activos' ? 'active' : ''}`}
+                onClick={() => setActiveTab('activos')}
+                style={{ borderRadius: '999px', padding: '5px 12px', fontSize: '12px' }}
+              >
+                Activos ({activeCount})
+              </button>
+              <button
+                type="button"
+                className={`gtl-btn-secondary ${activeTab === 'papelera' ? 'active' : ''}`}
+                onClick={() => setActiveTab('papelera')}
+                style={{
+                  borderRadius: '999px',
+                  padding: '5px 12px',
+                  fontSize: '12px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                }}
+              >
+                <Trash2 size={13} />
+                <span>Papelera ({trashCount})</span>
+              </button>
+            </div>
+          </div>
 
           <div className="gtl-input-icon-wrap" style={{ minWidth: '260px' }}>
             <Search size={14} className="gtl-input-icon" />
@@ -558,222 +712,444 @@ export default function Usuarios({ onProfilesChanged }) {
           <table className="gtl-table">
             <thead>
               <tr>
-                <th style={{ textAlign: 'left' }}>Usuario</th>
-                <th style={{ textAlign: 'center' }}>Rol</th>
-                <th style={{ textAlign: 'center' }}>Código Operador</th>
-                <th style={{ textAlign: 'center' }}>Team Leader</th>
-                <th style={{ textAlign: 'center' }}>Contraseña</th>
+                <th
+                  style={{ textAlign: 'left', cursor: 'pointer' }}
+                  onClick={() => handleSort('username')}
+                >
+                  Usuario {renderSortIcon('username')}
+                </th>
+                <th
+                  style={{ textAlign: 'center', cursor: 'pointer' }}
+                  onClick={() => handleSort('role')}
+                >
+                  Rol {renderSortIcon('role')}
+                </th>
+                <th
+                  style={{ textAlign: 'center', cursor: 'pointer' }}
+                  onClick={() => handleSort('operator_code')}
+                >
+                  Código Operador {renderSortIcon('operator_code')}
+                </th>
+                <th
+                  style={{ textAlign: 'center', cursor: 'pointer' }}
+                  onClick={() => handleSort('team_leader_name')}
+                >
+                  Team Leader {renderSortIcon('team_leader_name')}
+                </th>
+                <th style={{ textAlign: 'center' }}>
+                  {activeTab === 'papelera' ? 'Enviado a Papelera' : 'Contraseña'}
+                </th>
                 <th style={{ textAlign: 'center' }}>Acciones</th>
               </tr>
             </thead>
             <tbody>
-              {filteredProfiles.map((profile) => {
-                const isEditing = editingId === profile.id;
-                const roleKey = String(profile.role || 'operador').toLowerCase();
-                const badgeCfg = ROLE_BADGE_MAP[roleKey] || ROLE_BADGE_MAP.operador;
+              {filteredProfiles.length === 0 ? (
+                <tr>
+                  <td colSpan={6} style={{ textAlign: 'center', padding: '24px', color: 'var(--text-secondary)' }}>
+                    {activeTab === 'papelera'
+                      ? 'La papelera está vacía.'
+                      : 'No hay usuarios activos que coincidan con la búsqueda.'}
+                  </td>
+                </tr>
+              ) : (
+                filteredProfiles.map((profile) => {
+                  const roleKey = String(profile.role || 'operador').toLowerCase();
+                  const badgeCfg = ROLE_BADGE_MAP[roleKey] || ROLE_BADGE_MAP.operador;
+                  const isSelfOrAdmin =
+                    (currentUserId && profile.id === currentUserId) ||
+                    String(profile.username || '').trim().toUpperCase() === 'ADMIN';
 
-                return (
-                  <tr key={profile.id}>
-                    <td style={{ textAlign: 'left', fontWeight: 700 }}>
-                      {profile.username || '-'}
-                    </td>
+                  return (
+                    <tr key={profile.id}>
+                      <td style={{ textAlign: 'left', fontWeight: 700 }}>
+                        {profile.username || '-'}
+                      </td>
 
-                    <td style={{ textAlign: 'center' }}>
-                      {isEditing ? (
-                        <select
-                          className="gtl-select"
-                          style={{ width: 'auto', padding: '5px 8px' }}
-                          value={editForm.role}
-                          onChange={(e) =>
-                            setEditForm((f) => ({ ...f, role: e.target.value }))
-                          }
-                        >
-                          <option value="operador">Operador</option>
-                          <option value="tl">Team Leader</option>
-                          <option value="admin">Admin</option>
-                        </select>
-                      ) : (
+                      <td style={{ textAlign: 'center' }}>
                         <span className="gtl-badge" style={badgeCfg.style}>
                           {badgeCfg.label}
                         </span>
-                      )}
-                    </td>
+                      </td>
 
-                    <td
-                      style={{
-                        textAlign: 'center',
-                        fontFamily: 'monospace',
-                        color: 'var(--text-secondary)',
-                      }}
-                    >
-                      {profile.operator_code || String(profile.username || '').toUpperCase() || '-'}
-                    </td>
+                      <td
+                        style={{
+                          textAlign: 'center',
+                          fontFamily: 'monospace',
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
+                        {profile.operator_code ||
+                          String(profile.username || '').toUpperCase() ||
+                          '-'}
+                      </td>
 
-                    <td style={{ textAlign: 'center' }}>
-                      {isEditing ? (
-                        <input
-                          type="text"
-                          className="gtl-input"
-                          style={{ padding: '5px 8px', maxWidth: '190px' }}
-                          value={editForm.team_leader_name}
-                          onChange={(e) =>
-                            setEditForm((f) => ({ ...f, team_leader_name: e.target.value }))
-                          }
-                          placeholder="Vacío = usar BD2"
-                        />
-                      ) : (
-                        profile.team_leader_name || (
+                      <td style={{ textAlign: 'center' }}>
+                        {profile.team_leader_name || (
                           <span style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
                             (Usa BD2)
                           </span>
-                        )
-                      )}
-                    </td>
+                        )}
+                      </td>
 
-                    <td style={{ textAlign: 'center' }}>
-                      <div
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '6px',
-                          fontFamily: 'monospace',
-                          fontSize: '12px',
-                        }}
-                      >
-                        <span
+                      <td style={{ textAlign: 'center' }}>
+                        {activeTab === 'papelera' ? (
+                          <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+                            {profile.deleted_at
+                              ? new Date(profile.deleted_at).toLocaleString('es-PE', {
+                                  dateStyle: 'medium',
+                                  timeStyle: 'short',
+                                })
+                              : '-'}
+                          </span>
+                        ) : (
+                          <div
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '6px',
+                              fontFamily: 'monospace',
+                              fontSize: '12px',
+                            }}
+                          >
+                            <span
+                              style={{
+                                color:
+                                  visiblePasswords[profile.id] && !profile.password_visible
+                                    ? 'var(--text-muted)'
+                                    : 'var(--text-primary)',
+                              }}
+                            >
+                              {visiblePasswords[profile.id]
+                                ? profile.password_visible || 'Sin registro'
+                                : '••••••••'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setVisiblePasswords((prev) => ({
+                                  ...prev,
+                                  [profile.id]: !prev[profile.id],
+                                }))
+                              }
+                              title={
+                                visiblePasswords[profile.id]
+                                  ? 'Ocultar contraseña'
+                                  : 'Mostrar contraseña'
+                              }
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                padding: '3px',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                color: 'var(--text-muted)',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {visiblePasswords[profile.id] ? (
+                                <EyeOff size={14} />
+                              ) : (
+                                <Eye size={14} />
+                              )}
+                            </button>
+                          </div>
+                        )}
+                      </td>
+
+                      <td style={{ textAlign: 'center' }}>
+                        <div
                           style={{
-                            color:
-                              visiblePasswords[profile.id] && !profile.password_visible
-                                ? 'var(--text-muted)'
-                                : 'var(--text-primary)',
-                          }}
-                        >
-                          {visiblePasswords[profile.id]
-                            ? profile.password_visible || 'Sin registro'
-                            : '••••••••'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setVisiblePasswords((prev) => ({
-                              ...prev,
-                              [profile.id]: !prev[profile.id],
-                            }))
-                          }
-                          title={
-                            visiblePasswords[profile.id]
-                              ? 'Ocultar contraseña'
-                              : 'Mostrar contraseña'
-                          }
-                          style={{
-                            background: 'transparent',
-                            border: 'none',
-                            padding: '3px',
                             display: 'inline-flex',
                             alignItems: 'center',
-                            color: 'var(--text-muted)',
-                            cursor: 'pointer',
+                            gap: '6px',
+                            flexWrap: 'wrap',
+                            justifyContent: 'center',
                           }}
                         >
-                          {visiblePasswords[profile.id] ? (
-                            <EyeOff size={14} />
+                          {activeTab === 'papelera' ? (
+                            <button
+                              type="button"
+                              className="gtl-btn-secondary"
+                              disabled={togglingTrashId === profile.id}
+                              onClick={() => handleRestoreUser(profile)}
+                              style={{
+                                padding: '5px 12px',
+                                fontSize: '11px',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px',
+                                background: 'var(--badge-green-bg)',
+                                color: 'var(--badge-green-text)',
+                                borderColor: 'rgba(16, 185, 129, 0.35)',
+                              }}
+                            >
+                              <RotateCcw size={13} />
+                              <span>
+                                {togglingTrashId === profile.id ? 'Restaurando...' : 'Restaurar'}
+                              </span>
+                            </button>
                           ) : (
-                            <Eye size={14} />
+                            <>
+                              <button
+                                type="button"
+                                className="gtl-btn-secondary"
+                                style={{
+                                  padding: '5px 10px',
+                                  fontSize: '11px',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                }}
+                                onClick={() => openEditModal(profile)}
+                              >
+                                <Edit3 size={13} />
+                                <span>Editar</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="gtl-btn-secondary"
+                                style={{
+                                  padding: '5px 10px',
+                                  fontSize: '11px',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                }}
+                                onClick={() => {
+                                  setPwdTargetUser(profile);
+                                  setNewPassword('');
+                                }}
+                              >
+                                <KeyRound size={13} />
+                                <span>Contraseña</span>
+                              </button>
+                              {!isSelfOrAdmin && (
+                                <button
+                                  type="button"
+                                  className="gtl-btn-secondary"
+                                  disabled={togglingTrashId === profile.id}
+                                  onClick={() => handleMoveToTrash(profile)}
+                                  style={{
+                                    padding: '5px 10px',
+                                    fontSize: '11px',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    background: 'var(--badge-red-bg)',
+                                    color: 'var(--badge-red-text)',
+                                    borderColor: 'rgba(244, 63, 94, 0.3)',
+                                  }}
+                                >
+                                  <Trash2 size={13} />
+                                  <span>Eliminar</span>
+                                </button>
+                              )}
+                            </>
                           )}
-                        </button>
-                      </div>
-                    </td>
-
-                    <td style={{ textAlign: 'center' }}>
-                      <div
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        {isEditing ? (
-                          <>
-                            <button
-                              type="button"
-                              className="gtl-btn-primary"
-                              style={{
-                                padding: '5px 10px',
-                                fontSize: '11px',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                              }}
-                              disabled={savingEdit}
-                              onClick={() => handleSaveEdit(profile)}
-                            >
-                              <Check size={13} />
-                              <span>Guardar</span>
-                            </button>
-                            <button
-                              type="button"
-                              className="gtl-btn-secondary"
-                              style={{
-                                padding: '5px 10px',
-                                fontSize: '11px',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                              }}
-                              onClick={() => setEditingId(null)}
-                            >
-                              <X size={13} />
-                              <span>Cancelar</span>
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              className="gtl-btn-secondary"
-                              style={{
-                                padding: '5px 10px',
-                                fontSize: '11px',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                              }}
-                              onClick={() => startEdit(profile)}
-                            >
-                              <Edit3 size={13} />
-                              <span>Editar</span>
-                            </button>
-                            <button
-                              type="button"
-                              className="gtl-btn-secondary"
-                              style={{
-                                padding: '5px 10px',
-                                fontSize: '11px',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                              }}
-                              onClick={() => {
-                                setPwdTargetUser(profile);
-                                setNewPassword('');
-                              }}
-                            >
-                              <KeyRound size={13} />
-                              <span>Contraseña</span>
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
       </div>
+
+      {/* MODAL EDITAR IDENTIDAD Y ROL DE USUARIO */}
+      {editingUser && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1200,
+            background: 'rgba(2, 6, 23, 0.72)',
+            backdropFilter: 'blur(8px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '20px',
+          }}
+          onClick={() => setEditingUser(null)}
+        >
+          <div
+            className="gtl-card"
+            style={{
+              width: '100%',
+              maxWidth: '480px',
+              marginBottom: 0,
+              borderColor: 'var(--accent-Warm)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: '16px',
+              }}
+            >
+              <strong
+                style={{
+                  fontSize: '15px',
+                  textTransform: 'uppercase',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                }}
+              >
+                <Edit3 size={16} color="var(--accent-Warm)" />
+                <span>Editar Usuario</span>
+              </strong>
+              <button
+                type="button"
+                className="gtl-btn-secondary"
+                onClick={() => setEditingUser(null)}
+                style={{ padding: '6px 8px' }}
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEdit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div>
+                <label
+                  style={{
+                    display: 'block',
+                    fontSize: '11px',
+                    color: 'var(--text-secondary)',
+                    marginBottom: '4px',
+                    fontWeight: 700,
+                  }}
+                >
+                  USUARIO (SIN @)
+                </label>
+                <input
+                  type="text"
+                  required
+                  className="gtl-input"
+                  value={editForm.username}
+                  onChange={(e) => {
+                    const nextUsername = e.target.value;
+                    setEditForm((prev) => {
+                      const shouldSyncCode =
+                        prev.role === 'operador' &&
+                        (prev.operator_code === '' ||
+                          prev.operator_code.toUpperCase() ===
+                            prev.username.trim().toUpperCase());
+                      return {
+                        ...prev,
+                        username: nextUsername,
+                        operator_code: shouldSyncCode
+                          ? nextUsername.trim().toUpperCase()
+                          : prev.operator_code,
+                      };
+                    });
+                  }}
+                />
+              </div>
+
+              <div>
+                <label
+                  style={{
+                    display: 'block',
+                    fontSize: '11px',
+                    color: 'var(--text-secondary)',
+                    marginBottom: '4px',
+                    fontWeight: 700,
+                  }}
+                >
+                  CÓDIGO OPERADOR
+                </label>
+                <input
+                  type="text"
+                  className="gtl-input"
+                  style={{ fontFamily: 'monospace' }}
+                  placeholder="Ej. PEROP1AM-7397"
+                  value={editForm.operator_code}
+                  onChange={(e) =>
+                    setEditForm((prev) => ({
+                      ...prev,
+                      operator_code: e.target.value.toUpperCase(),
+                    }))
+                  }
+                />
+              </div>
+
+              <div>
+                <label
+                  style={{
+                    display: 'block',
+                    fontSize: '11px',
+                    color: 'var(--text-secondary)',
+                    marginBottom: '4px',
+                    fontWeight: 700,
+                  }}
+                >
+                  ROL
+                </label>
+                <select
+                  className="gtl-select"
+                  value={editForm.role}
+                  onChange={(e) =>
+                    setEditForm((prev) => ({ ...prev, role: e.target.value }))
+                  }
+                >
+                  <option value="operador">Operador</option>
+                  <option value="tl">Team Leader (TL)</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  style={{
+                    display: 'block',
+                    fontSize: '11px',
+                    color: 'var(--text-secondary)',
+                    marginBottom: '4px',
+                    fontWeight: 700,
+                  }}
+                >
+                  TEAM LEADER (OPCIONAL — OVERRIDE BD2)
+                </label>
+                <input
+                  type="text"
+                  className="gtl-input"
+                  placeholder="Vacío = usar TL de BD2"
+                  value={editForm.team_leader_name}
+                  onChange={(e) =>
+                    setEditForm((prev) => ({
+                      ...prev,
+                      team_leader_name: e.target.value,
+                    }))
+                  }
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '6px' }}>
+                <button
+                  type="button"
+                  className="gtl-btn-secondary"
+                  onClick={() => setEditingUser(null)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="gtl-btn-primary"
+                  disabled={savingEdit}
+                >
+                  {savingEdit ? 'Guardando...' : 'Guardar Cambios'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </>
   );
 }

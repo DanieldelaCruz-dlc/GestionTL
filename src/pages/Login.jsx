@@ -2,7 +2,11 @@ import { useState } from 'react';
 import { Lock, User, LogIn, AlertCircle, Shield, Eye, EyeOff } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../utils/supabaseClient';
 
-export default function Login({ onLoginSuccess }) {
+export default function Login({
+  onLoginSuccess,
+  externalError = '',
+  onClearExternalError,
+}) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -27,6 +31,7 @@ export default function Login({ onLoginSuccess }) {
 
     setLoading(true);
     setErrorMsg('');
+    if (onClearExternalError) onClearExternalError();
 
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
@@ -176,7 +181,7 @@ export default function Login({ onLoginSuccess }) {
             </div>
           </div>
 
-          {errorMsg && (
+          {(errorMsg || externalError) && (
             <div
               style={{
                 padding: '10px 12px',
@@ -191,7 +196,7 @@ export default function Login({ onLoginSuccess }) {
               }}
             >
               <AlertCircle size={15} style={{ flexShrink: 0 }} />
-              <span>{errorMsg}</span>
+              <span>{errorMsg || externalError}</span>
             </div>
           )}
 

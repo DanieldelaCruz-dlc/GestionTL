@@ -378,6 +378,7 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [userProfile, setUserProfile] = useState(null);
   const [profileError, setProfileError] = useState('');
+  const [loginNotice, setLoginNotice] = useState('');
   const [tlOverrides, setTlOverrides] = useState([]);
   const [monthlyBi4Summary, setMonthlyBi4Summary] = useState([]);
 
@@ -472,7 +473,7 @@ export default function App() {
 
     const { data, error } = await supabase
       .from('profiles')
-      .select('id, username, role, operator_code, team_leader_name')
+      .select('id, username, role, operator_code, team_leader_name, deleted_at')
       .eq('id', user.id)
       .maybeSingle();
 
@@ -488,7 +489,15 @@ export default function App() {
         operator_code: '',
         team_leader_name: '',
       });
+    } else if (data.deleted_at) {
+      setLoginNotice('Esta cuenta ha sido desactivada por el administrador.');
+      await supabase.auth.signOut();
+      setSession(null);
+      setUserProfile(null);
+      setAuthLoading(false);
+      return;
     } else {
+      setLoginNotice('');
       setUserProfile({
         username:
           String(data.username || '').trim() ||
@@ -507,6 +516,7 @@ export default function App() {
     const { data, error } = await supabase
       .from('profiles')
       .select('username, operator_code, team_leader_name')
+      .is('deleted_at', null)
       .not('team_leader_name', 'is', null);
 
     if (!error && Array.isArray(data)) {
@@ -1171,7 +1181,16 @@ export default function App() {
   }
 
   if (!session) {
-    return <Login onLoginSuccess={(nextSession) => setSession(nextSession)} />;
+    return (
+      <Login
+        externalError={loginNotice}
+        onClearExternalError={() => setLoginNotice('')}
+        onLoginSuccess={(nextSession) => {
+          setLoginNotice('');
+          setSession(nextSession);
+        }}
+      />
+    );
   }
 
   if (loadingSheets && bd1Data.length === 0 && bd3Data.length === 0) {
@@ -2132,7 +2151,10 @@ export default function App() {
         )}
 
         {activeView === 'usuarios' && userRole === 'admin' && (
-          <Usuarios onProfilesChanged={loadTlOverrides} />
+          <Usuarios
+            currentUserId={session?.user?.id}
+            onProfilesChanged={loadTlOverrides}
+          />
         )}
       </main>
     </div>
