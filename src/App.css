@@ -591,6 +591,33 @@ body {
   border-radius: 10px;
 }
 
+.gtl-table-scroll-x {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: visible;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+}
+
+/* Scrollbars delgados y semitransparentes */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.55);
+}
+
 .gtl-table {
   width: 100%;
   border-collapse: collapse;

@@ -93,6 +93,7 @@ export default function TablaResultados({
   const [adjustmentsMap, setAdjustmentsMap] = useState({});
   const [savingCode, setSavingCode] = useState('');
   const canEditTime = userRole === 'admin' || userRole === 'tl';
+  const canInspectOrders = String(userRole || '').toLowerCase() !== 'operador';
 
   useEffect(() => {
     setSelectedOperatorRow(null);
@@ -380,7 +381,7 @@ export default function TablaResultados({
     return 'gtl-badge-green';
   };
 
-  if (selectedOperatorRow) {
+  if (selectedOperatorRow && canInspectOrders) {
     return (
       <OperatorOrdersView
         operatorCode={selectedOperatorRow.usuario}
@@ -608,7 +609,7 @@ export default function TablaResultados({
             </div>
           </div>
         ) : (
-          <div className="gtl-table-scroll-20">
+          <div className="gtl-table-scroll-x">
             <table className="gtl-table">
               <thead>
                 <tr>
@@ -679,30 +680,43 @@ export default function TablaResultados({
                   return (
                     <tr
                       key={`${row.usuario || 'row'}_${idx}`}
-                      className="clickable-row"
-                      onClick={() => {
-                        setSelectedOperatorRow(row);
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                      }}
-                      title={`Ver órdenes de ${row.operador || row.usuario}`}
-                      style={
-                        isOwnRow
+                      className={canInspectOrders ? 'clickable-row' : undefined}
+                      onClick={
+                        canInspectOrders
+                          ? () => {
+                              setSelectedOperatorRow(row);
+                              window.scrollTo({ top: 0, behavior: 'smooth' });
+                            }
+                          : undefined
+                      }
+                      title={
+                        canInspectOrders
+                          ? `Ver órdenes de ${row.operador || row.usuario}`
+                          : undefined
+                      }
+                      style={{
+                        ...(isOwnRow
                           ? {
                               background: 'rgba(6, 182, 212, 0.12)',
                               boxShadow: 'inset 3px 0 0 var(--accent-Warm)',
                             }
-                          : undefined
-                      }
+                          : {}),
+                        cursor: canInspectOrders ? 'pointer' : 'default',
+                      }}
                     >
                       {/* 1. ASESOR */}
                       <td style={{ fontWeight: 700, textAlign: 'left', minWidth: '240px', whiteSpace: 'nowrap' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                           <span
-                            style={{
-                              textDecoration: 'underline',
-                              textDecorationColor: 'var(--accent-Warm)',
-                              textUnderlineOffset: '3px',
-                            }}
+                            style={
+                              canInspectOrders
+                                ? {
+                                    textDecoration: 'underline',
+                                    textDecorationColor: 'var(--accent-Warm)',
+                                    textUnderlineOffset: '3px',
+                                  }
+                                : undefined
+                            }
                           >
                             {row.operador || row.usuario || '-'}
                           </span>
