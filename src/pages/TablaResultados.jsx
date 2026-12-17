@@ -18,7 +18,6 @@ import { getFlag } from './Operators';
 import OperatorOrdersView from '../components/OperatorOrdersView';
 import { supabase } from '../utils/supabaseClient';
 
-const MINUTE_OPTIONS = [0, 5, 10, 15, 20, 30, 45, 60];
 const REASON_OPTIONS = [
   'Feedback',
   'Reunión',
@@ -91,9 +90,28 @@ export default function TablaResultados({
 
   // Ajustes de tiempo adicional desde Supabase (public.operator_time_adjustments)
   const [adjustmentsMap, setAdjustmentsMap] = useState({});
+  const [draftMinutesMap, setDraftMinutesMap] = useState({});
   const [savingCode, setSavingCode] = useState('');
   const canEditTime = userRole === 'admin' || userRole === 'tl';
   const canInspectOrders = String(userRole || '').toLowerCase() !== 'operador';
+
+  const commitMinutesDraft = (row) => {
+    const raw = draftMinutesMap[row.codeUpper];
+    if (raw === undefined) return;
+    let parsed = parseInt(raw, 10);
+    if (isNaN(parsed) || parsed < 0) parsed = 0;
+    if (parsed > 480) parsed = 480;
+
+    setDraftMinutesMap((prev) => {
+      const next = { ...prev };
+      delete next[row.codeUpper];
+      return next;
+    });
+
+    if (parsed !== row.extraMinutes) {
+      handleAdjustmentChange(row.codeUpper, parsed, row.extraReason);
+    }
+  };
 
   useEffect(() => {
     setSelectedOperatorRow(null);
@@ -898,34 +916,73 @@ export default function TablaResultados({
                             style={{
                               display: 'inline-flex',
                               alignItems: 'center',
-                              gap: '4px',
+                              gap: '6px',
                               opacity: savingCode === row.codeUpper ? 0.65 : 1,
                             }}
                           >
-                            <select
-                              className="gtl-select"
-                              value={row.extraMinutes}
-                              onChange={(e) =>
-                                handleAdjustmentChange(
-                                  row.codeUpper,
-                                  Number(e.target.value),
-                                  row.extraReason
-                                )
-                              }
-                              style={{
-                                width: 'auto',
-                                padding: '4px 6px',
-                                fontSize: '12px',
-                                fontWeight: 700,
-                              }}
-                              title="Minutos adicionales hoy"
-                            >
-                              {MINUTE_OPTIONS.map((m) => (
-                                <option key={m} value={m}>
-                                  {m === 0 ? '0m' : `+${m}m`}
-                                </option>
-                              ))}
-                            </select>
+                            {(() => {
+                              const draftVal = draftMinutesMap[row.codeUpper];
+                              const displayVal =
+                                draftVal !== undefined ? draftVal : String(row.extraMinutes ?? 0);
+                              const showPlus =
+                                displayVal !== '' && Number(displayVal) > 0;
+                              return (
+                                <div
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    padding: '3px 8px',
+                                    borderRadius: '999px',
+                                    background: 'var(--bg-input)',
+                                    border: '1px solid var(--border-color)',
+                                    fontSize: '12px',
+                                    fontWeight: 700,
+                                  }}
+                                  title="Minutos adicionales hoy (Enter o salir para guardar)"
+                                >
+                                  {showPlus && (
+                                    <span style={{ color: 'var(--accent-Warm)', marginRight: '1px' }}>
+                                      +
+                                    </span>
+                                  )}
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max="480"
+                                    step="1"
+                                    className="gtl-no-spin"
+                                    value={displayVal}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setDraftMinutesMap((prev) => ({
+                                        ...prev,
+                                        [row.codeUpper]: val,
+                                      }));
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.currentTarget.blur();
+                                      }
+                                    }}
+                                    onBlur={() => commitMinutesDraft(row)}
+                                    style={{
+                                      width: '58px',
+                                      textAlign: 'center',
+                                      background: 'transparent',
+                                      border: 'none',
+                                      color: 'var(--text-primary)',
+                                      fontSize: '12px',
+                                      fontWeight: 700,
+                                      outline: 'none',
+                                      fontVariantNumeric: 'tabular-nums',
+                                    }}
+                                  />
+                                  <span style={{ color: 'var(--text-muted)', marginLeft: '1px' }}>
+                                    m
+                                  </span>
+                                </div>
+                              );
+                            })()}
 
                             {row.extraMinutes > 0 && (
                               <select

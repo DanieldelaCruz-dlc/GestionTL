@@ -646,6 +646,17 @@ body {
   background: rgba(148, 163, 184, 0.55);
 }
 
+.gtl-no-spin::-webkit-outer-spin-button,
+.gtl-no-spin::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.gtl-no-spin {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
 .gtl-table {
   width: 100%;
   border-collapse: collapse;
