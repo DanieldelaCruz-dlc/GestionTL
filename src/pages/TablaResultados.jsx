@@ -345,6 +345,21 @@ export default function TablaResultados({
     });
   }, [computedRows, sortField, sortDir]);
 
+  const cardSortedRows = useMemo(() => {
+    if (userRole === 'operador' && currentOperatorCode) {
+      const ownCode = String(currentOperatorCode).toUpperCase();
+      const ownIdx = sortedRows.findIndex((r) => r.codeUpper === ownCode);
+      if (ownIdx > 0) {
+        return [
+          sortedRows[ownIdx],
+          ...sortedRows.slice(0, ownIdx),
+          ...sortedRows.slice(ownIdx + 1),
+        ];
+      }
+    }
+    return sortedRows;
+  }, [sortedRows, userRole, currentOperatorCode]);
+
   const handleSortClick = (field) => {
     const textFields = ['operador', 'usuario', 'campana'];
     if (sortField === field) {
@@ -609,22 +624,19 @@ export default function TablaResultados({
             </div>
           </div>
         ) : (
-          <div className="gtl-table-scroll-x">
-            <table className="gtl-table">
-              <thead>
-                <tr>
-                  <th style={{ textAlign: 'left', cursor: 'pointer', minWidth: '240px', whiteSpace: 'nowrap' }} onClick={() => handleSortClick('operador')}>
-                    Asesor{renderSortArrow('operador')}
-                  </th>
-                  <th style={{ textAlign: 'center', cursor: 'pointer', whiteSpace: 'nowrap' }} onClick={() => handleSortClick('usuario')}>
-                    Código{renderSortArrow('usuario')}
-                  </th>
-                  <th style={{ textAlign: 'center', cursor: 'pointer', whiteSpace: 'nowrap' }} onClick={() => handleSortClick('campana')}>
-                    Campaña{renderSortArrow('campana')}
-                  </th>
-                  <th style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSortClick('ventas')}>
-                    Ventas{renderSortArrow('ventas')}
-                  </th>
+          <>
+            {/* TABLA DE ESCRITORIO (>= 1025px) */}
+            <div className="gtl-desktop-error-table">
+              <div className="gtl-table-scroll-x">
+                <table className="gtl-table">
+                  <thead>
+                    <tr>
+                      <th style={{ textAlign: 'left', cursor: 'pointer', minWidth: '220px', whiteSpace: 'nowrap' }} onClick={() => handleSortClick('operador')}>
+                        Asesor{renderSortArrow('operador')}
+                      </th>
+                      <th style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSortClick('ventas')}>
+                        Ventas{renderSortArrow('ventas')}
+                      </th>
                   <th style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSortClick('approvePct')}>
                     % Approve{renderSortArrow('approvePct')}
                   </th>
@@ -704,8 +716,8 @@ export default function TablaResultados({
                         cursor: canInspectOrders ? 'pointer' : 'default',
                       }}
                     >
-                      {/* 1. ASESOR */}
-                      <td style={{ fontWeight: 700, textAlign: 'left', minWidth: '240px', whiteSpace: 'nowrap' }}>
+                      {/* 1. ASESOR + CAMPAÑA + CÓDIGO FUSIONADOS */}
+                      <td style={{ fontWeight: 700, textAlign: 'left', minWidth: '220px', whiteSpace: 'nowrap' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                           <span
                             style={
@@ -736,50 +748,30 @@ export default function TablaResultados({
                             </span>
                           )}
                         </div>
-                        {selectedTL === 'Todos' &&
-                          row.teamLeader &&
-                          row.teamLeader !== 'Sin asignar' && (
-                            <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600, marginTop: '2px' }}>
-                              TL: {row.teamLeader}
-                            </div>
-                          )}
-                      </td>
-
-                      {/* 2. CÓDIGO */}
-                      <td
-                        style={{
-                          fontFamily: 'monospace',
-                          fontSize: '13px',
-                          textAlign: 'center',
-                          whiteSpace: 'nowrap',
-                          color: isOwnRow ? 'var(--accent-Warm)' : 'var(--text-secondary)',
-                          fontWeight: 700,
-                        }}
-                      >
-                        {row.usuario || '-'}
-                      </td>
-
-                      {/* 3. CAMPAÑA */}
-                      <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                        {row.campana ? (
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              background: 'var(--bg-elevated)',
-                              border: '1px solid var(--border-color)',
-                              padding: '3px 8px',
-                              borderRadius: '6px',
-                              fontSize: '12px',
-                              fontWeight: 700,
-                            }}
-                          >
-                            {getFlag(row.campana)} {row.campana}
+                        <div
+                          style={{
+                            fontSize: '11px',
+                            color: isOwnRow ? 'var(--accent-Warm)' : 'var(--text-secondary)',
+                            fontWeight: 600,
+                            marginTop: '3px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <span>
+                            {row.campana ? `${getFlag(row.campana)} ${row.campana} • ` : ''}
+                            <span style={{ fontFamily: 'monospace' }}>{row.usuario || '-'}</span>
                           </span>
-                        ) : (
-                          '-'
-                        )}
+                          {selectedTL === 'Todos' &&
+                            row.teamLeader &&
+                            row.teamLeader !== 'Sin asignar' && (
+                              <span style={{ color: 'var(--text-muted)' }}>
+                                • TL: {row.teamLeader}
+                              </span>
+                            )}
+                        </div>
                       </td>
 
                       {/* 4. VENTAS */}
@@ -983,7 +975,7 @@ export default function TablaResultados({
               </tbody>
               <tfoot>
                 <tr>
-                  <td colSpan={3} style={{ textAlign: 'left' }}>
+                  <td style={{ textAlign: 'left' }}>
                     TOTALES ({sortedRows.length} Asesores Activos)
                   </td>
                   <td style={{ textAlign: 'center', color: 'var(--badge-green-text)' }}>
@@ -1014,6 +1006,224 @@ export default function TablaResultados({
               </tfoot>
             </table>
           </div>
+        </div>
+
+        {/* MODO TARJETAS COMPACTAS EN PANTALLA DIVIDIDA (<= 1024px) */}
+        <div className="gtl-mobile-error-cards">
+          {/* Barra de ordenamiento rápido */}
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '6px',
+              alignItems: 'center',
+              marginBottom: '4px',
+            }}
+          >
+            <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginRight: '2px' }}>
+              Ordenar:
+            </span>
+            {[
+              { field: 'ventas', label: 'Ventas' },
+              { field: 'reject', label: 'Reject' },
+              { field: 'trash', label: 'Trash' },
+              { field: 'check', label: 'Check' },
+              { field: 'timeSeconds', label: 'Tiempo' },
+            ].map((opt) => {
+              const isActive = sortField === opt.field;
+              return (
+                <button
+                  key={opt.field}
+                  type="button"
+                  className={`gtl-btn-secondary ${isActive ? 'active' : ''}`}
+                  onClick={() => handleSortClick(opt.field)}
+                  style={{
+                    borderRadius: '999px',
+                    padding: '5px 11px',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                  }}
+                >
+                  <span>{opt.label}</span>
+                  {isActive && <span>{sortDir === 'desc' ? '↓' : '↑'}</span>}
+                </button>
+              );
+            })}
+          </div>
+
+          {cardSortedRows.map((row, idx) => {
+            const hasSaveTime = hasRecordedTime(row.save);
+            const diffVsGrupo = row.approvePct - totals.groupAvgApprovePct;
+            const prevEntry = prevBd3Map?.[row.codeUpper];
+            const hasPrev = prevEntry && typeof prevEntry.approvePct === 'number';
+            const deltaTrend = hasPrev ? row.approvePct - prevEntry.approvePct : 0;
+            const goalBadge = getGoalBadgeClass(row.ventas, row.meta, row.faltante);
+            const approveSmartBadge = getApproveSmartBadgeClass(row.approvePct, diffVsGrupo);
+            const isOwnRow =
+              userRole === 'operador' &&
+              currentOperatorCode &&
+              row.codeUpper === String(currentOperatorCode).toUpperCase();
+
+            return (
+              <div
+                key={`card_${row.usuario || 'row'}_${idx}`}
+                onClick={
+                  canInspectOrders
+                    ? () => {
+                        setSelectedOperatorRow(row);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }
+                    : undefined
+                }
+                style={{
+                  borderRadius: '12px',
+                  border: isOwnRow
+                    ? '1px solid var(--accent-Warm)'
+                    : '1px solid var(--border-color)',
+                  background: isOwnRow
+                    ? 'rgba(6, 182, 212, 0.12)'
+                    : 'var(--bg-elevated)',
+                  padding: '12px 14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                  cursor: canInspectOrders ? 'pointer' : 'default',
+                }}
+              >
+                {/* Fila superior: Asesor + Ventas/Meta & % Approve */}
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '12px',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div style={{ minWidth: 0, flex: '1 1 180px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                      <strong
+                        style={{
+                          fontSize: '14px',
+                          color: 'var(--text-primary)',
+                          textDecoration: canInspectOrders ? 'underline' : 'none',
+                          textDecorationColor: 'var(--accent-Warm)',
+                          textUnderlineOffset: '3px',
+                        }}
+                      >
+                        {row.operador || row.usuario || '-'}
+                      </strong>
+                      {isOwnRow && (
+                        <span
+                          style={{
+                            fontSize: '10px',
+                            fontWeight: 800,
+                            padding: '1px 6px',
+                            borderRadius: '999px',
+                            background: 'var(--accent-Warm)',
+                            color: '#06121F',
+                          }}
+                        >
+                          TÚ
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: '11px',
+                        color: 'var(--text-secondary)',
+                        fontWeight: 600,
+                        marginTop: '2px',
+                      }}
+                    >
+                      {row.campana ? `${getFlag(row.campana)} ` : ''}
+                      <span style={{ fontFamily: 'monospace' }}>{row.usuario}</span>
+                      {selectedTL === 'Todos' &&
+                        row.teamLeader &&
+                        row.teamLeader !== 'Sin asignar' &&
+                        ` • TL: ${row.teamLeader}`}
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                    <span
+                      className={`gtl-badge ${goalBadge}`}
+                      style={{ fontSize: '15px', fontWeight: 800, padding: '5px 10px', fontVariantNumeric: 'tabular-nums' }}
+                    >
+                      {row.ventas} / {row.meta}
+                    </span>
+                    <span
+                      className={`gtl-badge ${approveSmartBadge}`}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '12px', padding: '5px 8px' }}
+                    >
+                      <span>{row.approvePct.toFixed(1)}%</span>
+                      {hasPrev && deltaTrend > 0.1 && (
+                        <ArrowUp size={12} color="var(--badge-green-text)" strokeWidth={3} />
+                      )}
+                      {hasPrev && deltaTrend < -0.1 && (
+                        <ArrowDown size={12} color="var(--badge-red-text)" strokeWidth={3} />
+                      )}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Fila inferior: Píldoras con métricas secundarias */}
+                <div
+                  style={{
+                    borderTop: '1px solid var(--border-color)',
+                    paddingTop: '8px',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: '6px',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                  }}
+                >
+                  <span className="gtl-pill" style={{ fontFamily: 'monospace' }}>
+                    Time: {row.time || '00:00:00'}
+                  </span>
+                  <span
+                    className="gtl-pill"
+                    style={
+                      row.reject >= 5
+                        ? { background: 'var(--badge-red-bg)', color: 'var(--badge-red-text)' }
+                        : undefined
+                    }
+                  >
+                    Reject: {row.reject} ({row.rejectPct.toFixed(0)}%)
+                  </span>
+                  <span className="gtl-pill">
+                    Trash: {row.trash} ({row.trashPct.toFixed(0)}%)
+                  </span>
+                  <span className="gtl-pill" style={{ color: 'var(--accent-Warm)' }}>
+                    Check: ${row.check > 0 ? row.check.toFixed(2) : '0.00'}
+                  </span>
+                  <span className="gtl-pill" style={{ fontFamily: 'monospace' }}>
+                    Save: {hasSaveTime ? row.save : '00:00:00'}
+                  </span>
+                  <span className="gtl-pill" style={{ fontFamily: 'monospace' }}>
+                    Restante: {row.tiempoRestante || '08:00:00'}
+                  </span>
+                  {Number(row.extraMinutes) > 0 && (
+                    <span
+                      className="gtl-pill"
+                      style={{
+                        background: 'var(--accent-Warm-soft)',
+                        color: 'var(--accent-Warm)',
+                      }}
+                    >
+                      Adicional: +{row.extraMinutes}m{row.extraReason ? ` • ${row.extraReason}` : ''}
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </>
         )}
       </div>
     </>

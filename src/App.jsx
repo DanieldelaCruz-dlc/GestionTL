@@ -566,7 +566,23 @@ export default function App() {
 
   // Navegación del Sidebar y Vistas
   const [activeView, setActiveView] = useState('resultados');
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth <= 1150
+  );
+  const manualSidebarCollapsedRef = useRef(false);
+
+  useEffect(() => {
+    const handleResize = () => {
+      if (window.innerWidth <= 1150) {
+        setSidebarCollapsed(true);
+      } else {
+        setSidebarCollapsed(manualSidebarCollapsedRef.current);
+      }
+    };
+    handleResize();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showConfigModal, setShowConfigModal] = useState(false);
   const [selectedOperatorCode, setSelectedOperatorCode] = useState(null);
@@ -1382,7 +1398,15 @@ export default function App() {
           </div>
           <button
             className="gtl-collapse-btn"
-            onClick={() => setSidebarCollapsed((c) => !c)}
+            onClick={() => {
+              setSidebarCollapsed((prev) => {
+                const next = !prev;
+                if (typeof window !== 'undefined' && window.innerWidth > 1150) {
+                  manualSidebarCollapsedRef.current = next;
+                }
+                return next;
+              });
+            }}
             title={sidebarCollapsed ? 'Expandir Sidebar' : 'Contraer Sidebar'}
           >
             {sidebarCollapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
