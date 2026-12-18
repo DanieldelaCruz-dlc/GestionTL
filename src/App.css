@@ -1378,6 +1378,26 @@ body {
   display: none;
 }
 
+.gtl-desktop-planilla-table {
+  display: block;
+}
+
+.gtl-mobile-planilla-cards {
+  display: none;
+}
+
+@media (max-width: 1100px) {
+  .gtl-desktop-planilla-table {
+    display: none;
+  }
+
+  .gtl-mobile-planilla-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+}
+
 @media (max-width: 1024px) {
   .gtl-main {
     padding: 12px;

@@ -33,6 +33,7 @@ import {
   parseBd3ResultsMatrix,
   parseDataFallosMatrix,
   parseParametrosAuditoriaMatrix,
+  parsePlanillaSheetMatrix,
 } from './utils/readExcel';
 import { parseErrorDate } from './utils/dateUtils';
 import { supabase, isSupabaseConfigured } from './utils/supabaseClient';
@@ -673,6 +674,13 @@ export default function App() {
       return [];
     }
   });
+  const [planillaSheetData, setPlanillaSheetData] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('gestiontl_cache_planilla') || '[]');
+    } catch {
+      return [];
+    }
+  });
 
   const [sheetUrl, setSheetUrl] = useState(() => {
     const saved = localStorage.getItem('gestiontl_sheet_url');
@@ -754,7 +762,7 @@ export default function App() {
         }
       };
 
-      const [bd1Res, bd2Res, bd3Res, fallosRes, paramsRes] = await Promise.allSettled([
+      const [bd1Res, bd2Res, bd3Res, fallosRes, paramsRes, planillaRes] = await Promise.allSettled([
         fetchBd1Task(),
         fetchGoogleSheet(targetSheetUrl, bd2SheetName),
         fetchGoogleSheetRawMatrix(targetSheetUrl, bd3SheetName).then((raw) =>
@@ -766,6 +774,9 @@ export default function App() {
         fetchGoogleSheetRawMatrix(targetErrorsUrl, DEFAULT_PARAMS_TAB).then((raw) =>
           parseParametrosAuditoriaMatrix(raw)
         ),
+        fetchGoogleSheetRawMatrix(targetSheetUrl, 'Planilla').then((raw) =>
+          parsePlanillaSheetMatrix(raw)
+        ),
       ]);
 
       const rowsBd1 = bd1Res.status === 'fulfilled' ? bd1Res.value : [];
@@ -773,6 +784,7 @@ export default function App() {
       const rowsBd3 = bd3Res.status === 'fulfilled' ? bd3Res.value : [];
       const rowsFallos = fallosRes.status === 'fulfilled' ? fallosRes.value : [];
       const rowsParams = paramsRes.status === 'fulfilled' ? paramsRes.value : [];
+      const rowsPlanilla = planillaRes.status === 'fulfilled' ? planillaRes.value : [];
 
       const syncErrors = [];
       if (bd1Res.status === 'rejected') {
@@ -825,6 +837,10 @@ export default function App() {
       if (rowsParams.length > 0) {
         setParametrosAuditoria(rowsParams);
         localStorage.setItem('gestiontl_cache_parametros', JSON.stringify(rowsParams));
+      }
+      if (rowsPlanilla.length > 0) {
+        setPlanillaSheetData(rowsPlanilla);
+        localStorage.setItem('gestiontl_cache_planilla', JSON.stringify(rowsPlanilla));
       }
 
       if (syncErrors.length > 0) {
@@ -993,6 +1009,7 @@ export default function App() {
         teamLeader,
         campaign,
         turno,
+        horario: turno,
         descanso,
       });
     });
@@ -1463,6 +1480,7 @@ export default function App() {
                 setSelectedOperatorCode(null);
                 setShowConfigModal(false);
                 setMobileMenuOpen(false);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               title="Planilla"
             >
@@ -2312,9 +2330,12 @@ export default function App() {
         {activeView === 'planilla' && (userRole === 'admin' || userRole === 'tl') && (
           <Planilla
             userRole={userRole}
+            userOperatorCode={currentOperatorCode}
             defaultTeamLeader={defaultTeamLeaderForResults}
             operatorDirectoryList={allOperatorsDirectoryList}
             teamLeadersList={allTeamLeadersList}
+            planillaSheetData={planillaSheetData}
+            bd3Data={resultsTableData}
           />
         )}
 
@@ -2394,6 +2415,7 @@ export default function App() {
             resultsTableData={resultsTableData}
             fallosRecords={enrichedFallos}
             monthlyBi4Summary={monthlyBi4Summary}
+            planillaSheetData={planillaSheetData}
             userAvatar={userAvatar}
             saveUserPreferences={saveUserPreferences}
           />

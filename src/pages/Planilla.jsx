@@ -1,363 +1,1464 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Clock,
-  Users,
-  AlertTriangle,
-  Upload,
+  CalendarCheck,
+  CheckSquare,
+  Send,
+  ExternalLink,
+  Save,
   Search,
   Crown,
-  ArrowUp,
-  ArrowDown,
-  Timer,
+  CheckCircle2,
+  AlertCircle,
+  ArrowLeft,
+  CalendarDays,
+  Clock,
+  ShieldAlert,
+  Upload,
+  Copy,
+  Check,
+  ClipboardPaste,
+  Database,
 } from 'lucide-react';
 import { supabase } from '../utils/supabaseClient';
-import ImportBi844HoursModal from '../components/ImportBi844HoursModal';
+import { readExcelRawMatrix } from '../utils/readExcel';
 
-const MONTHS = [
-  { value: 1, label: 'ENERO' },
-  { value: 2, label: 'FEBRERO' },
-  { value: 3, label: 'MARZO' },
-  { value: 4, label: 'ABRIL' },
-  { value: 5, label: 'MAYO' },
-  { value: 6, label: 'JUNIO' },
-  { value: 7, label: 'JULIO' },
-  { value: 8, label: 'AGOSTO' },
-  { value: 9, label: 'SEPTIEMBRE' },
-  { value: 10, label: 'OCTUBRE' },
-  { value: 11, label: 'NOVIEMBRE' },
-  { value: 12, label: 'DICIEMBRE' },
+const GOOGLE_FORM_BASE =
+  'https://docs.google.com/forms/d/e/1FAIpQLSc1fWL6jhC9ueh4Q0sN6Ld_qXqeUsbNo4QeXNljZsdahdIscg';
+
+const PLANILLA_STATUS_OPTIONS = [
+  '',
+  '9',
+  '8',
+  '7',
+  '6',
+  '5',
+  '4',
+  '3',
+  '2',
+  '1',
+  'OFF',
+  'Fa',
+  'DM',
+  'VA',
+  'LM',
+  'Fe',
+  'S',
 ];
 
-const DAYS_ARRAY = Array.from({ length: 31 }, (_, i) => i + 1);
-const WEEKDAY_ABBR = ['DOM', 'LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB'];
-const EIGHT_HOURS_SECONDS = 8 * 3600;
+const WEEKDAYS_UPPER = [
+  'DOMINGO',
+  'LUNES',
+  'MARTES',
+  'MIERCOLES',
+  'JUEVES',
+  'VIERNES',
+  'SABADO',
+];
 
-function parseTimeToSeconds(timeStr) {
-  const parts = String(timeStr || '')
-    .trim()
-    .split(':')
-    .map((n) => parseInt(n, 10));
-  if (parts.length < 2 || parts.some((n) => isNaN(n))) return 0;
-  const h = parts[0] || 0;
-  const m = parts[1] || 0;
-  const s = parts[2] || 0;
-  return h * 3600 + m * 60 + s;
+const DAYS_01_31 = Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, '0'));
+
+function getPeruIsoDate(offsetDays = 0) {
+  const now = new Date();
+  const target = new Date(now.getTime() + offsetDays * 86400 * 1000);
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Lima',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(target);
+  } catch {
+    const y = target.getFullYear();
+    const m = String(target.getMonth() + 1).padStart(2, '0');
+    const d = String(target.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
 }
 
-function formatSecondsToHHMM(totalSeconds) {
-  const safe = Math.max(0, Math.floor(totalSeconds || 0));
-  const totalMinutes = Math.floor(safe / 60);
-  const h = Math.floor(totalMinutes / 60);
-  const m = totalMinutes % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+function getWeekdayUpperFromIso(isoDate) {
+  const parts = String(isoDate || '').split('-').map((n) => parseInt(n, 10));
+  if (parts.length !== 3 || parts.some((n) => isNaN(n))) return '';
+  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  return WEEKDAYS_UPPER[dt.getUTCDay()] || '';
 }
 
-function formatSecondsToHMS(totalSeconds) {
-  const safe = Math.max(0, Math.round(totalSeconds || 0));
-  const h = Math.floor(safe / 3600);
-  const m = Math.floor((safe % 3600) / 60);
-  const s = safe % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
-
-function normalizeWeekdayToken(val) {
-  const clean = String(val || '')
+function normalizeText(val) {
+  return String(val || '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .trim()
     .toUpperCase();
-  if (!clean) return '';
-  if (clean.startsWith('DOM')) return 'DOM';
-  if (clean.startsWith('LUN')) return 'LUN';
-  if (clean.startsWith('MAR')) return 'MAR';
-  if (clean.startsWith('MIE')) return 'MIÉ';
-  if (clean.startsWith('JUE')) return 'JUE';
-  if (clean.startsWith('VIE')) return 'VIE';
-  if (clean.startsWith('SAB')) return 'SÁB';
-  return clean;
+}
+
+function parseTimeToMinutes(timeStr) {
+  const str = String(timeStr || '').trim();
+  if (!str || str === '-') return 0;
+  const parts = str.split(':').map((n) => parseInt(n, 10));
+  if (parts.length < 2 || parts.some((n) => isNaN(n))) return 0;
+  return (parts[0] || 0) * 60 + (parts[1] || 0);
+}
+
+function formatMinutesToHHMM(totalMin) {
+  const safe = Math.max(0, Math.floor(totalMin || 0));
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function computePlanillaSuggestion({
+  hrMinutes,
+  additionalMinutes,
+  additionalReason,
+  descanso,
+  workDate,
+}) {
+  const totalMinutos = (Number(hrMinutes) || 0) + (Number(additionalMinutes) || 0);
+  let suggestedHours = '';
+
+  if (totalMinutos > 0) {
+    const conBreak = totalMinutos >= 300 ? totalMinutos + 60 : totalMinutos;
+    if (conBreak >= 525) {
+      suggestedHours = '9';
+    } else {
+      suggestedHours = String(Math.floor(conBreak / 60));
+    }
+  } else {
+    const dayName = getWeekdayUpperFromIso(workDate);
+    if (dayName && normalizeText(descanso) === normalizeText(dayName)) {
+      suggestedHours = 'OFF';
+    }
+  }
+
+  const suggestedObs =
+    Number(additionalMinutes) > 0
+      ? `Se le adiciona ${additionalMinutes} min de ${additionalReason || 'Tiempo adicional'}.`
+      : '';
+
+  return { suggestedHours, suggestedObs };
+}
+
+function getDayCellBadgeStyle(rawVal) {
+  const val = String(rawVal || '').trim();
+  const upper = val.toUpperCase();
+  if (!val || val === '-') {
+    return { bg: 'transparent', color: 'var(--text-muted)', border: '1px solid transparent' };
+  }
+  if (upper === '9' || upper === '8') {
+    return {
+      bg: 'var(--badge-green-bg)',
+      color: 'var(--badge-green-text)',
+      border: '1px solid rgba(16, 185, 129, 0.25)',
+    };
+  }
+  if (/^[1-7]$/.test(upper)) {
+    return {
+      bg: 'var(--badge-amber-bg)',
+      color: 'var(--badge-amber-text)',
+      border: '1px solid rgba(245, 158, 11, 0.25)',
+    };
+  }
+  if (upper === 'OFF') {
+    return {
+      bg: 'rgba(148, 163, 184, 0.16)',
+      color: 'var(--text-secondary)',
+      border: '1px solid rgba(148, 163, 184, 0.28)',
+    };
+  }
+  if (upper === 'FA') {
+    return {
+      bg: 'var(--badge-red-bg)',
+      color: 'var(--badge-red-text)',
+      border: '1px solid rgba(244, 63, 94, 0.35)',
+    };
+  }
+  // DM, VA, LM, Fe, S
+  return {
+    bg: 'rgba(99, 102, 241, 0.18)',
+    color: '#818CF8',
+    border: '1px solid rgba(99, 102, 241, 0.32)',
+  };
+}
+
+function summarizeDays(daysObj = {}) {
+  let workedDays = 0;
+  let totalHours = 0;
+  let offDays = 0;
+  let absences = 0;
+  let permits = 0;
+
+  DAYS_01_31.forEach((d) => {
+    const val = String(daysObj[d] || '').trim();
+    if (!val) return;
+    const upper = val.toUpperCase();
+    if (/^\d+(\.\d+)?$/.test(upper)) {
+      const n = parseFloat(upper);
+      if (n > 0) {
+        workedDays += 1;
+        totalHours += n;
+      }
+    } else if (upper === 'OFF') {
+      offDays += 1;
+    } else if (upper === 'FA') {
+      absences += 1;
+    } else if (['DM', 'VA', 'LM', 'FE', 'S'].includes(upper)) {
+      permits += 1;
+    }
+  });
+
+  return { workedDays, totalHours, offDays, absences, permits };
+}
+
+function buildPrefilledFormUrl(row, workDate) {
+  const digitsOnly = String(row.operatorCode || '').replace(/[^\d]/g, '');
+  const params = new URLSearchParams({
+    usp: 'pp_url',
+    'entry.808678484': row.teamLeader || '',
+    'entry.582539325': digitsOnly,
+    'entry.1197529582': workDate,
+    'entry.1373616438': String(row.descanso || '').toUpperCase(),
+    'entry.1850882939': row.hoursSent || '',
+    'entry.2092518052': String(row.heHours ?? '0'),
+    'entry.1564270574': row.horario || '',
+    'entry.1988132588': row.observation || '',
+  });
+  return `${GOOGLE_FORM_BASE}/viewform?${params.toString()}`;
+}
+
+const MONTHS_ES_FULL = [
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
+];
+
+const HOURS_OP_REGEX = /(PEROP|CO-OPERATOR|VE-OPERATOR|PERHR)[A-Z0-9-]*-\d+/i;
+
+function normalizeHoursOpCode(rawCell) {
+  const str = String(rawCell || '').replace(/\s+/g, '').trim().toUpperCase();
+  const match = str.match(HOURS_OP_REGEX);
+  if (!match) return '';
+  let code = match[0].toUpperCase();
+  if (code.startsWith('CO-OPERATOR-')) {
+    const inner = code.slice('CO-OPERATOR-'.length);
+    if (/^(PEROP|PERHR)[A-Z0-9]*-\d+$/i.test(inner)) {
+      code = inner;
+    }
+  }
+  return code;
+}
+
+function parseHoursCellToHMS(rawVal) {
+  if (typeof rawVal === 'number' && rawVal > 0 && rawVal < 1) {
+    const totalSec = Math.round(rawVal * 86400);
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+  const str = String(rawVal ?? '').trim();
+  if (!str || str === '-' || str === '0') return '';
+  const match = str.match(/^(\d{1,3}):(\d{1,2})(?::(\d{1,2}))?$/);
+  if (!match) return '';
+  const h = parseInt(match[1], 10);
+  const m = parseInt(match[2], 10);
+  const s = match[3] !== undefined ? parseInt(match[3], 10) : 0;
+  if (h === 0 && m === 0 && s === 0) return '';
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function formatHMSToHHMM(hms) {
+  const str = String(hms || '').trim();
+  if (!str) return '';
+  const parts = str.split(':');
+  if (parts.length < 2) return str;
+  return `${String(parts[0]).padStart(2, '0')}:${String(parts[1]).padStart(2, '0')}`;
+}
+
+function parseHoursMatrixFromText(text) {
+  if (!text || !text.trim()) return [];
+  return text
+    .split(/\r?\n/)
+    .map((line) => (line.includes('\t') ? line.split('\t') : line.trim().split(/\s{2,}/)).map((c) => c.trim()))
+    .filter((row) => row.some((c) => c !== ''));
+}
+
+function detectHoursFormat(rawRows) {
+  if (!rawRows || rawRows.length === 0) return 'daily';
+  for (let r = 0; r < Math.min(rawRows.length, 4); r++) {
+    let dayCols = 0;
+    for (let c = 0; c < rawRows[r].length; c++) {
+      const cell = String(rawRows[r][c] || '').trim();
+      if (/^(0?[1-9]|[12]\d|3[01])$/.test(cell)) dayCols += 1;
+    }
+    if (dayCols >= 5) return 'monthly';
+  }
+  for (let r = 0; r < Math.min(rawRows.length, 20); r++) {
+    let timeCount = 0;
+    for (let c = 0; c < rawRows[r].length; c++) {
+      if (parseHoursCellToHMS(rawRows[r][c])) timeCount += 1;
+    }
+    if (timeCount >= 8) return 'monthly';
+  }
+  return 'daily';
+}
+
+function parseRussianHoursRows(rawRows, formatMode, defaultDailyDate, monthNum, yearNum) {
+  if (!rawRows || rawRows.length === 0) return [];
+  const mode = formatMode === 'auto' ? detectHoursFormat(rawRows) : formatMode;
+  const dedupMap = new Map();
+
+  if (mode === 'daily') {
+    let currentDate = defaultDailyDate;
+    for (let r = 0; r < rawRows.length; r++) {
+      const row = rawRows[r];
+      for (let c = 0; c < row.length; c++) {
+        const dateMatch = String(row[c] || '').match(/\b(20\d{2}-\d{2}-\d{2})\b/);
+        if (dateMatch) {
+          currentDate = dateMatch[1];
+          break;
+        }
+      }
+
+      let opCol = -1;
+      let opCode = '';
+      for (let c = 0; c < Math.min(row.length, 4); c++) {
+        const code = normalizeHoursOpCode(row[c]);
+        if (code) {
+          opCol = c;
+          opCode = code;
+          break;
+        }
+      }
+      if (!opCode || !currentDate) continue;
+
+      let totalTime = '';
+      for (let c = opCol + 1; c < row.length; c++) {
+        const hms = parseHoursCellToHMS(row[c]);
+        if (hms) {
+          totalTime = hms;
+          break;
+        }
+      }
+      if (!totalTime) continue;
+
+      dedupMap.set(`${opCode}__${currentDate}`, {
+        operator_code: opCode,
+        work_date: currentDate,
+        total_time: totalTime,
+      });
+    }
+  } else {
+    let dayMap = null;
+    let startRow = 0;
+    for (let r = 0; r < Math.min(rawRows.length, 4); r++) {
+      const candidate = {};
+      let count = 0;
+      for (let c = 0; c < rawRows[r].length; c++) {
+        const cell = String(rawRows[r][c] || '').trim();
+        if (/^(0?[1-9]|[12]\d|3[01])$/.test(cell)) {
+          candidate[c] = parseInt(cell, 10);
+          count += 1;
+        }
+      }
+      if (count >= 5) {
+        dayMap = candidate;
+        startRow = r + 1;
+        break;
+      }
+    }
+
+    for (let r = startRow; r < rawRows.length; r++) {
+      const row = rawRows[r];
+      let opCol = -1;
+      let opCode = '';
+      for (let c = 0; c < Math.min(row.length, 4); c++) {
+        const code = normalizeHoursOpCode(row[c]);
+        if (code) {
+          opCol = c;
+          opCode = code;
+          break;
+        }
+      }
+      if (!opCode) continue;
+
+      for (let c = opCol + 1; c < row.length; c++) {
+        const dayNum = dayMap ? dayMap[c] : c - opCol;
+        if (!dayNum || dayNum < 1 || dayNum > 31) continue;
+        const hms = parseHoursCellToHMS(row[c]);
+        if (!hms) continue;
+
+        const targetDate = `${yearNum}-${String(monthNum).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+        dedupMap.set(`${opCode}__${targetDate}`, {
+          operator_code: opCode,
+          work_date: targetDate,
+          total_time: hms,
+        });
+      }
+    }
+  }
+
+  return Array.from(dedupMap.values());
 }
 
 export default function Planilla({
-  userRole = 'tl',
+  userRole = 'operador',
+  userOperatorCode = '',
   defaultTeamLeader = 'Todos',
   operatorDirectoryList = [],
   teamLeadersList = [],
+  planillaSheetData = [],
+  bd3Data = [],
 }) {
-  const [selectedMonth, setSelectedMonth] = useState(() => new Date().getMonth() + 1);
-  const [selectedYear, setSelectedYear] = useState(() => new Date().getFullYear());
-  const [selectedTL, setSelectedTL] = useState(defaultTeamLeader || 'Todos');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [showImportModal, setShowImportModal] = useState(false);
+  const isManager = userRole === 'admin' || userRole === 'tl';
+  const [activeTab, setActiveTab] = useState(isManager ? 'llenado' : 'historial');
 
-  const [sortField, setSortField] = useState('totalSeconds'); // 'operador' | 'usuario' | 'descanso' | 'totalSeconds' | 'deficientDays' | 'day_1'..'day_31'
-  const [sortDir, setSortDir] = useState('desc');
-
-  const [hoursRows, setHoursRows] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState('');
-  const [reloadKey, setReloadKey] = useState(0);
+  // =========================================================================
+  // ESTADO PESTAÑA 1: LLENADO DIARIO (SOLO ADMIN / TL)
+  // =========================================================================
+  const [workDate, setWorkDate] = useState(() => getPeruIsoDate(-1));
+  const [selectedTL, setSelectedTL] = useState(
+    userRole === 'tl' ? defaultTeamLeader || 'Todos' : 'Todos'
+  );
+  const [dailySearch, setDailySearch] = useState('');
+  const [adjustmentsMap, setAdjustmentsMap] = useState({});
+  const [submissionsMap, setSubmissionsMap] = useState({});
+  const [loadedHoursMap, setLoadedHoursMap] = useState({});
+  const [loadingDaily, setLoadingDaily] = useState(false);
+  const [rowEdits, setRowEdits] = useState({});
+  const [selectedCodes, setSelectedCodes] = useState({});
+  const [sendingProgress, setSendingProgress] = useState('');
+  const [dailyNotice, setDailyNotice] = useState({ type: '', text: '' });
   const userChangedTLRef = useRef(false);
 
   useEffect(() => {
-    if (!userChangedTLRef.current && defaultTeamLeader) {
+    if (userRole === 'tl' && !userChangedTLRef.current && defaultTeamLeader) {
       setSelectedTL(defaultTeamLeader);
     }
-  }, [defaultTeamLeader]);
+  }, [userRole, defaultTeamLeader]);
 
-  const monthLabel =
-    MONTHS.find((m) => m.value === Number(selectedMonth))?.label || 'MES';
-  const daysInMonth = useMemo(
-    () => new Date(selectedYear, selectedMonth, 0).getDate(),
-    [selectedYear, selectedMonth]
-  );
+  // Cargar operator_time_adjustments, planilla_submissions y operator_hours para workDate
+  const fetchDailySupabaseData = async (targetDate) => {
+    if (!supabase || !isManager || !targetDate) return;
+    setLoadingDaily(true);
+    try {
+      const [adjRes, subRes, hrsRes] = await Promise.all([
+        supabase
+          .from('operator_time_adjustments')
+          .select('operator_code, extra_minutes, reason')
+          .eq('work_date', targetDate),
+        supabase
+          .from('planilla_submissions')
+          .select('*')
+          .eq('work_date', targetDate),
+        supabase
+          .from('operator_hours')
+          .select('operator_code, total_time')
+          .eq('work_date', targetDate),
+      ]);
 
-  // Encabezados de días 01..31 con abreviatura real del día de la semana
-  const dayColumns = useMemo(() => {
-    return DAYS_ARRAY.map((d) => {
-      const isValidDay = d <= daysInMonth;
-      const abbr = isValidDay
-        ? WEEKDAY_ABBR[new Date(selectedYear, selectedMonth - 1, d).getDay()]
-        : '-';
-      return {
-        day: d,
-        dayPadded: String(d).padStart(2, '0'),
-        abbr,
-        isValidDay,
-      };
-    });
-  }, [selectedYear, selectedMonth, daysInMonth]);
-
-  // Carga paginada desde public.operator_hours (bloques de 1,000 filas)
-  useEffect(() => {
-    if (!supabase) return;
-    let mounted = true;
-    const mm = String(selectedMonth).padStart(2, '0');
-    const startDate = `${selectedYear}-${mm}-01`;
-    const endDate = `${selectedYear}-${mm}-${String(daysInMonth).padStart(2, '0')}`;
-
-    const fetchAllHours = async () => {
-      setLoading(true);
-      setLoadError('');
-      try {
-        let allRows = [];
-        let from = 0;
-        const pageSize = 1000;
-
-        while (true) {
-          const { data, error } = await supabase
-            .from('operator_hours')
-            .select('operator_code, work_date, total_time')
-            .gte('work_date', startDate)
-            .lte('work_date', endDate)
-            .order('work_date', { ascending: true })
-            .order('operator_code', { ascending: true })
-            .range(from, from + pageSize - 1);
-
-          if (error) throw error;
-          if (!data || data.length === 0) break;
-          allRows = allRows.concat(data);
-          if (data.length < pageSize) break;
-          from += pageSize;
-        }
-
-        if (mounted) {
-          setHoursRows(allRows);
-        }
-      } catch (err) {
-        console.error('Error cargando planilla de horas:', err);
-        if (mounted) {
-          setLoadError(err?.message || 'Error al cargar horas desde Supabase.');
-          setHoursRows([]);
-        }
-      } finally {
-        if (mounted) setLoading(false);
+      const nextAdj = {};
+      if (!adjRes.error && Array.isArray(adjRes.data)) {
+        adjRes.data.forEach((item) => {
+          const code = String(item.operator_code || '').trim().toUpperCase();
+          if (code) {
+            nextAdj[code] = {
+              extra_minutes: Number(item.extra_minutes) || 0,
+              reason: item.reason || 'Tiempo adicional',
+            };
+          }
+        });
       }
-    };
+      setAdjustmentsMap(nextAdj);
 
-    fetchAllHours();
-    return () => {
-      mounted = false;
-    };
-  }, [selectedMonth, selectedYear, daysInMonth, reloadKey]);
+      const nextSub = {};
+      if (!subRes.error && Array.isArray(subRes.data)) {
+        subRes.data.forEach((item) => {
+          const code = String(item.operator_code || '').trim().toUpperCase();
+          if (code) nextSub[code] = item;
+        });
+      }
+      setSubmissionsMap(nextSub);
 
-  // Mapa operator_code -> { dayNum: { secs, hhmm, rawHMS, isCompliant, missingHMS } }
-  const hoursByOperator = useMemo(() => {
+      const nextHrs = {};
+      if (!hrsRes.error && Array.isArray(hrsRes.data)) {
+        hrsRes.data.forEach((item) => {
+          const code = String(item.operator_code || '').trim().toUpperCase();
+          if (code) nextHrs[code] = parseTimeToMinutes(item.total_time);
+        });
+      }
+      setLoadedHoursMap(nextHrs);
+
+      setRowEdits({});
+      setSelectedCodes({});
+    } catch (err) {
+      console.error('Error cargando datos diarios de planilla:', err);
+    } finally {
+      setLoadingDaily(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isManager) {
+      fetchDailySupabaseData(workDate);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workDate, isManager]);
+
+  const bd3MinutesMap = useMemo(() => {
     const map = new Map();
-    hoursRows.forEach((r) => {
-      const code = String(r.operator_code || '').trim().toUpperCase();
-      if (!code) return;
-      const parts = String(r.work_date || '').split('-');
-      const dayNum = parts.length === 3 ? parseInt(parts[2], 10) : 0;
-      if (dayNum < 1 || dayNum > 31) return;
-
-      const secs = parseTimeToSeconds(r.total_time);
-      if (secs <= 0) return;
-
-      if (!map.has(code)) map.set(code, {});
-      const opDays = map.get(code);
-      opDays[dayNum] = {
-        secs,
-        hhmm: formatSecondsToHHMM(secs),
-        rawHMS: r.total_time || formatSecondsToHMS(secs),
-        isCompliant: secs >= EIGHT_HOURS_SECONDS,
-        missingHMS:
-          secs < EIGHT_HOURS_SECONDS
-            ? formatSecondsToHMS(EIGHT_HOURS_SECONDS - secs)
-            : '',
-      };
+    bd3Data.forEach((r) => {
+      const code = String(r.usuario || '').trim().toUpperCase();
+      if (code) map.set(code, parseTimeToMinutes(r.time));
     });
     return map;
-  }, [hoursRows]);
+  }, [bd3Data]);
 
-  // Construir filas combinando operadores activos de BD2 + horas del mes
-  const tableRows = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+  const hasLoadedHoursForDate = useMemo(
+    () => Object.keys(loadedHoursMap).length > 0,
+    [loadedHoursMap]
+  );
 
-    const rows = operatorDirectoryList
+  const dailyRows = useMemo(() => {
+    if (!isManager) return [];
+    const q = dailySearch.trim().toLowerCase();
+    const tlTarget = normalizeText(selectedTL);
+
+    return operatorDirectoryList
       .filter((op) => {
-        if (selectedTL !== 'Todos' && op.teamLeader !== selectedTL) return false;
+        if (selectedTL !== 'Todos' && normalizeText(op.teamLeader) !== tlTarget) {
+          return false;
+        }
         if (q) {
           const matchName = String(op.operador || '').toLowerCase().includes(q);
           const matchCode = String(op.usuario || '').toLowerCase().includes(q);
-          const matchTl = String(op.teamLeader || '').toLowerCase().includes(q);
-          if (!matchName && !matchCode && !matchTl) return false;
+          if (!matchName && !matchCode) return false;
         }
         return true;
       })
       .map((op) => {
-        const codeUpper = String(op.usuario || '').trim().toUpperCase();
-        const dayMap = hoursByOperator.get(codeUpper) || {};
+        const code = String(op.usuario || '').trim().toUpperCase();
+        const sub = submissionsMap[code];
+        const adj = adjustmentsMap[code] || { extra_minutes: 0, reason: '' };
+        const baseHrMin = hasLoadedHoursForDate
+          ? loadedHoursMap[code] ?? 0
+          : bd3MinutesMap.get(code) || 0;
+        const edit = rowEdits[code] || {};
 
-        let totalSeconds = 0;
-        let workedDays = 0;
-        let deficientDays = 0;
+        const hrText =
+          edit.hrText !== undefined ? edit.hrText : formatMinutesToHHMM(baseHrMin);
+        const effectiveHrMin = parseTimeToMinutes(hrText);
 
-        for (let d = 1; d <= daysInMonth; d++) {
-          const cell = dayMap[d];
-          if (cell && cell.secs > 0) {
-            totalSeconds += cell.secs;
-            workedDays += 1;
-            if (!cell.isCompliant) deficientDays += 1;
-          }
-        }
+        const rawAdditional =
+          edit.additionalMinutes !== undefined
+            ? edit.additionalMinutes
+            : adj.extra_minutes;
+        const numericAdditional = Math.max(0, parseInt(rawAdditional, 10) || 0);
+        const additionalMinutesInput =
+          edit.additionalMinutes !== undefined
+            ? edit.additionalMinutes
+            : String(adj.extra_minutes || 0);
+
+        const rawDescanso =
+          edit.descanso !== undefined
+            ? edit.descanso
+            : op.descanso && op.descanso !== '-'
+            ? op.descanso.toUpperCase()
+            : sub?.descanso || '';
+
+        const rawHorario =
+          edit.horario !== undefined
+            ? edit.horario
+            : op.horario && op.horario !== '-'
+            ? op.horario
+            : op.turno && op.turno !== '-'
+            ? op.turno
+            : sub?.horario || '';
+
+        const { suggestedHours, suggestedObs } = computePlanillaSuggestion({
+          hrMinutes: effectiveHrMin,
+          additionalMinutes: numericAdditional,
+          additionalReason: adj.reason,
+          descanso: rawDescanso,
+          workDate,
+        });
+
+        const hoursSent =
+          edit.hoursSent !== undefined
+            ? edit.hoursSent
+            : sub?.hours_sent ?? suggestedHours;
+
+        const heHours =
+          edit.heHours !== undefined ? edit.heHours : String(sub?.he_hours ?? '0');
+
+        const observation =
+          edit.observation !== undefined
+            ? edit.observation
+            : sub?.observation ?? suggestedObs;
+
+        const isSent = Boolean(sub);
 
         return {
-          usuario: codeUpper,
-          operador: op.operador || codeUpper,
+          operatorCode: code,
+          operador: op.operador || code,
           teamLeader: op.teamLeader || 'Sin asignar',
-          descanso: op.descanso || '-',
-          descansoAbbr: normalizeWeekdayToken(op.descanso),
-          dayMap,
-          totalSeconds,
-          totalHHMM: formatSecondsToHHMM(totalSeconds),
-          workedDays,
-          deficientDays,
+          descanso: rawDescanso,
+          hasBd2Descanso: Boolean(op.descanso && op.descanso !== '-'),
+          horario: rawHorario,
+          hasBd2Horario: Boolean(
+            (op.horario && op.horario !== '-') || (op.turno && op.turno !== '-')
+          ),
+          hrText,
+          additionalMinutes: numericAdditional,
+          additionalMinutesInput,
+          additionalReason: adj.reason,
+          hoursSent,
+          heHours,
+          observation,
+          isSent,
         };
       });
-
-    return [...rows].sort((a, b) => {
-      if (
-        sortField === 'operador' ||
-        sortField === 'usuario' ||
-        sortField === 'descanso'
-      ) {
-        const cmp = String(a[sortField]).localeCompare(String(b[sortField]), 'es', {
-          sensitivity: 'base',
-        });
-        return sortDir === 'asc' ? cmp : -cmp;
-      }
-
-      if (sortField.startsWith('day_')) {
-        const dayNum = parseInt(sortField.slice(4), 10);
-        const secsA = a.dayMap[dayNum]?.secs || 0;
-        const secsB = b.dayMap[dayNum]?.secs || 0;
-        const diff = secsA - secsB;
-        if (diff !== 0) return sortDir === 'asc' ? diff : -diff;
-        return b.totalSeconds - a.totalSeconds;
-      }
-
-      const diff = (Number(a[sortField]) || 0) - (Number(b[sortField]) || 0);
-      if (diff !== 0) return sortDir === 'asc' ? diff : -diff;
-      return b.totalSeconds - a.totalSeconds;
-    });
   }, [
+    isManager,
     operatorDirectoryList,
-    hoursByOperator,
     selectedTL,
-    searchQuery,
-    daysInMonth,
-    sortField,
-    sortDir,
+    dailySearch,
+    submissionsMap,
+    adjustmentsMap,
+    hasLoadedHoursForDate,
+    loadedHoursMap,
+    bd3MinutesMap,
+    rowEdits,
+    workDate,
   ]);
 
-  const handleSort = (field) => {
-    if (sortField === field) {
-      setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
-    } else {
-      setSortField(field);
-      setSortDir(
-        field === 'operador' || field === 'usuario' || field === 'descanso'
-          ? 'asc'
-          : 'desc'
-      );
+  const updateRowEdit = (code, patch) => {
+    setRowEdits((prev) => ({
+      ...prev,
+      [code]: { ...(prev[code] || {}), ...patch },
+    }));
+  };
+
+  const handleHrChange = (row, newHrText) => {
+    const { suggestedHours } = computePlanillaSuggestion({
+      hrMinutes: parseTimeToMinutes(newHrText),
+      additionalMinutes: row.additionalMinutes,
+      additionalReason: row.additionalReason || 'Tiempo adicional',
+      descanso: row.descanso,
+      workDate,
+    });
+    updateRowEdit(row.operatorCode, {
+      hrText: newHrText,
+      hoursSent: suggestedHours,
+    });
+  };
+
+  const handleAdditionalMinutesChange = (row, newVal) => {
+    const numericAdic = Math.max(0, parseInt(newVal, 10) || 0);
+    const { suggestedHours, suggestedObs } = computePlanillaSuggestion({
+      hrMinutes: parseTimeToMinutes(row.hrText),
+      additionalMinutes: numericAdic,
+      additionalReason: row.additionalReason || 'Tiempo adicional',
+      descanso: row.descanso,
+      workDate,
+    });
+    updateRowEdit(row.operatorCode, {
+      additionalMinutes: newVal,
+      hoursSent: suggestedHours,
+      observation: suggestedObs,
+    });
+  };
+
+  const selectedDailyRows = useMemo(
+    () => dailyRows.filter((r) => selectedCodes[r.operatorCode]),
+    [dailyRows, selectedCodes]
+  );
+
+  const visiblePendingRows = useMemo(
+    () => dailyRows.filter((r) => !r.isSent),
+    [dailyRows]
+  );
+
+  const allVisiblePendingSelected = useMemo(
+    () =>
+      visiblePendingRows.length > 0 &&
+      visiblePendingRows.every((r) => Boolean(selectedCodes[r.operatorCode])),
+    [visiblePendingRows, selectedCodes]
+  );
+
+  const allVisibleSelected = useMemo(
+    () =>
+      dailyRows.length > 0 &&
+      dailyRows.every((r) => Boolean(selectedCodes[r.operatorCode])),
+    [dailyRows, selectedCodes]
+  );
+
+  const hiddenSelectedCount = useMemo(() => {
+    const visibleSet = new Set(dailyRows.map((r) => r.operatorCode));
+    return Object.entries(selectedCodes).filter(
+      ([code, isChecked]) => isChecked && !visibleSet.has(code)
+    ).length;
+  }, [dailyRows, selectedCodes]);
+
+  const handleTogglePendingVisible = () => {
+    setSelectedCodes((prev) => {
+      const next = { ...prev };
+      if (allVisiblePendingSelected) {
+        dailyRows.forEach((r) => {
+          delete next[r.operatorCode];
+        });
+      } else {
+        visiblePendingRows.forEach((r) => {
+          next[r.operatorCode] = true;
+        });
+      }
+      return next;
+    });
+  };
+
+  const handleToggleAllVisible = () => {
+    setSelectedCodes((prev) => {
+      const next = { ...prev };
+      if (allVisibleSelected) {
+        dailyRows.forEach((r) => {
+          delete next[r.operatorCode];
+        });
+      } else {
+        dailyRows.forEach((r) => {
+          next[r.operatorCode] = true;
+        });
+      }
+      return next;
+    });
+  };
+
+  const handleBatchSubmit = async () => {
+    if (!isManager || selectedDailyRows.length === 0 || sendingProgress) return;
+    setDailyNotice({ type: '', text: '' });
+
+    const total = selectedDailyRows.length;
+    let sentCount = 0;
+
+    try {
+      for (let i = 0; i < total; i++) {
+        const row = selectedDailyRows[i];
+        setSendingProgress(`Enviando ${i + 1} de ${total}...`);
+
+        const digitsOnly = String(row.operatorCode || '').replace(/[^\d]/g, '');
+        const formParams = new URLSearchParams({
+          'entry.808678484': row.teamLeader || '',
+          'entry.582539325': digitsOnly,
+          'entry.1197529582': workDate,
+          'entry.1373616438': String(row.descanso || '').toUpperCase(),
+          'entry.1850882939': row.hoursSent || '',
+          'entry.2092518052': String(row.heHours ?? '0'),
+          'entry.1564270574': row.horario || '',
+          'entry.1988132588': row.observation || '',
+        });
+
+        await fetch(`${GOOGLE_FORM_BASE}/formResponse`, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: formParams.toString(),
+        });
+
+        if (supabase) {
+          const { error } = await supabase.from('planilla_submissions').upsert(
+            {
+              work_date: workDate,
+              operator_code: row.operatorCode,
+              operator_name: row.operador,
+              team_leader: row.teamLeader,
+              descanso: String(row.descanso || '').toUpperCase(),
+              horario: row.horario || '',
+              hours_sent: row.hoursSent || '',
+              he_hours: Number(row.heHours) || 0,
+              observation: row.observation || '',
+              submitted_at: new Date().toISOString(),
+            },
+            { onConflict: 'work_date,operator_code' }
+          );
+          if (error) console.error('Error guardando planilla_submissions:', error);
+        }
+
+        sentCount += 1;
+        if (i < total - 1) {
+          await new Promise((res) => setTimeout(res, 300));
+        }
+      }
+
+      setDailyNotice({
+        type: 'success',
+        text: `Se enviaron ${sentCount} registros al formulario de RRHH y se respaldaron en Supabase.`,
+      });
+      await fetchDailySupabaseData(workDate);
+    } catch (err) {
+      console.error('Error en envío masivo de Planilla:', err);
+      setDailyNotice({
+        type: 'error',
+        text: err?.message || 'Ocurrió un error durante el envío masivo.',
+      });
+    } finally {
+      setSendingProgress('');
     }
   };
 
-  const renderSortIcon = (field) => {
-    if (sortField !== field) return null;
-    return sortDir === 'asc' ? (
-      <ArrowUp size={12} style={{ marginLeft: '3px', verticalAlign: 'middle' }} />
-    ) : (
-      <ArrowDown size={12} style={{ marginLeft: '3px', verticalAlign: 'middle' }} />
+  // =========================================================================
+  // ESTADO PESTAÑA 2: HISTORIAL / RESGUARDO MENSUAL (TODOS LOS ROLES)
+  // =========================================================================
+  const [selectedSnapshotMonth, setSelectedSnapshotMonth] = useState('live');
+  const [archivedMonths, setArchivedMonths] = useState([]);
+  const [snapshotRows, setSnapshotRows] = useState([]);
+  const [loadingSnapshot, setLoadingSnapshot] = useState(false);
+
+  // Respaldo (solo Admin/TL)
+  const [backupPeriod, setBackupPeriod] = useState(() => getPeruIsoDate(0).slice(0, 7));
+  const [backingUp, setBackingUp] = useState(false);
+  const [backupNotice, setBackupNotice] = useState({ type: '', text: '' });
+
+  // Filtros Historial (Admin/TL) + Detalle individual
+  const [histTL, setHistTL] = useState(
+    userRole === 'tl' ? defaultTeamLeader || 'Todos' : 'Todos'
+  );
+  const [histSearch, setHistSearch] = useState('');
+  const [inspectedOpCode, setInspectedOpCode] = useState(null);
+
+  const loadArchivedMonths = async () => {
+    if (!supabase) return;
+    try {
+      const { data, error } = await supabase
+        .from('planilla_monthly_snapshots')
+        .select('period_month')
+        .order('period_month', { ascending: false });
+
+      if (!error && Array.isArray(data)) {
+        const unique = Array.from(
+          new Set(data.map((r) => r.period_month).filter(Boolean))
+        ).sort((a, b) => b.localeCompare(a));
+        setArchivedMonths(unique);
+      }
+    } catch (err) {
+      console.error('Error listando meses respaldados:', err);
+    }
+  };
+
+  useEffect(() => {
+    loadArchivedMonths();
+  }, []);
+
+  useEffect(() => {
+    if (selectedSnapshotMonth === 'live' || !supabase) {
+      setSnapshotRows([]);
+      return;
+    }
+
+    let mounted = true;
+    setLoadingSnapshot(true);
+    supabase
+      .from('planilla_monthly_snapshots')
+      .select('*')
+      .eq('period_month', selectedSnapshotMonth)
+      .order('operator_name', { ascending: true })
+      .then(({ data, error }) => {
+        if (!mounted) return;
+        if (!error && Array.isArray(data)) {
+          setSnapshotRows(data);
+        } else {
+          setSnapshotRows([]);
+        }
+        setLoadingSnapshot(false);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [selectedSnapshotMonth]);
+
+  const handleBackupMonth = async () => {
+    if (!supabase || !isManager || !backupPeriod || planillaSheetData.length === 0) return;
+    setBackingUp(true);
+    setBackupNotice({ type: '', text: '' });
+
+    try {
+      const dedup = new Map();
+      planillaSheetData.forEach((r) => {
+        const code = String(r.operatorCode || '').trim().toUpperCase();
+        if (!code) return;
+        dedup.set(code, {
+          period_month: backupPeriod,
+          operator_code: code,
+          operator_name: r.asesor || code,
+          team_leader: r.teamLeader || 'Sin asignar',
+          descanso: r.descanso || '',
+          horario: r.horario || '',
+          days_data: r.days || {},
+          updated_at: new Date().toISOString(),
+        });
+      });
+
+      const payload = Array.from(dedup.values());
+      const batchSize = 500;
+      for (let i = 0; i < payload.length; i += batchSize) {
+        const chunk = payload.slice(i, i + batchSize);
+        const { error } = await supabase
+          .from('planilla_monthly_snapshots')
+          .upsert(chunk, { onConflict: 'period_month,operator_code' });
+        if (error) throw error;
+      }
+
+      setBackupNotice({
+        type: 'success',
+        text: `Mes ${backupPeriod} respaldado correctamente (${payload.length} asesores).`,
+      });
+      await loadArchivedMonths();
+    } catch (err) {
+      console.error('Error respaldando mes de Planilla:', err);
+      setBackupNotice({
+        type: 'error',
+        text: err?.message || 'No se pudo respaldar el mes en Supabase.',
+      });
+    } finally {
+      setBackingUp(false);
+    }
+  };
+
+  // =========================================================================
+  // ESTADO PESTAÑA 3: CARGA DE HORAS (RUSIA) — SOLO ADMIN / TL
+  // =========================================================================
+  const [hoursFormatMode, setHoursFormatMode] = useState('auto');
+  const [hoursImportDate, setHoursImportDate] = useState(() => getPeruIsoDate(-1));
+  const [hoursMonth, setHoursMonth] = useState(() => new Date().getMonth() + 1);
+  const [hoursYear, setHoursYear] = useState(() => new Date().getFullYear());
+  const [hoursPastedText, setHoursPastedText] = useState('');
+  const [hoursFileMatrix, setHoursFileMatrix] = useState([]);
+  const [hoursFileName, setHoursFileName] = useState('');
+  const [savingHours, setSavingHours] = useState(false);
+  const [hoursNotice, setHoursNotice] = useState({ type: '', text: '' });
+  const [hoursTL, setHoursTL] = useState(
+    userRole === 'tl' ? defaultTeamLeader || 'Todos' : 'Todos'
+  );
+  const [hoursSearch, setHoursSearch] = useState('');
+  const [monthlyRussianHours, setMonthlyRussianHours] = useState({});
+  const [loadingRussianHours, setLoadingRussianHours] = useState(false);
+  const [copyDayDD, setCopyDayDD] = useState(() => getPeruIsoDate(-1).slice(8, 10));
+  const [copiedToast, setCopiedToast] = useState('');
+
+  useEffect(() => {
+    if (userRole === 'tl' && !userChangedTLRef.current && defaultTeamLeader) {
+      setHoursTL(defaultTeamLeader);
+    }
+  }, [userRole, defaultTeamLeader]);
+
+  const hoursActiveMatrix = useMemo(() => {
+    if (hoursPastedText.trim()) return parseHoursMatrixFromText(hoursPastedText);
+    return hoursFileMatrix;
+  }, [hoursPastedText, hoursFileMatrix]);
+
+  const detectedHoursMode = useMemo(() => {
+    if (hoursFormatMode !== 'auto') return hoursFormatMode;
+    return detectHoursFormat(hoursActiveMatrix);
+  }, [hoursFormatMode, hoursActiveMatrix]);
+
+  const parsedRussianHours = useMemo(
+    () =>
+      parseRussianHoursRows(
+        hoursActiveMatrix,
+        hoursFormatMode,
+        hoursImportDate,
+        hoursMonth,
+        hoursYear
+      ),
+    [hoursActiveMatrix, hoursFormatMode, hoursImportDate, hoursMonth, hoursYear]
+  );
+
+  const parsedHoursSummary = useMemo(() => {
+    const ops = new Set();
+    const dates = new Set();
+    parsedRussianHours.forEach((r) => {
+      ops.add(r.operator_code);
+      dates.add(r.work_date);
+    });
+    return {
+      records: parsedRussianHours.length,
+      operators: ops.size,
+      dates: Array.from(dates).sort(),
+    };
+  }, [parsedRussianHours]);
+
+  const fetchMonthlyRussianHours = async (targetYear, targetMonth) => {
+    if (!supabase || !isManager) return;
+    setLoadingRussianHours(true);
+    try {
+      const mm = String(targetMonth).padStart(2, '0');
+      const startIso = `${targetYear}-${mm}-01`;
+      const endIso = `${targetYear}-${mm}-31`;
+      let allRows = [];
+      let from = 0;
+      const pageSize = 1000;
+
+      while (true) {
+        const { data, error } = await supabase
+          .from('operator_hours')
+          .select('operator_code, work_date, total_time')
+          .gte('work_date', startIso)
+          .lte('work_date', endIso)
+          .order('work_date', { ascending: true })
+          .range(from, from + pageSize - 1);
+
+        if (error) throw error;
+        if (!data || data.length === 0) break;
+        allRows = allRows.concat(data);
+        if (data.length < pageSize) break;
+        from += pageSize;
+      }
+
+      const byOp = {};
+      allRows.forEach((item) => {
+        const code = String(item.operator_code || '').trim().toUpperCase();
+        const dd = String(item.work_date || '').slice(8, 10);
+        if (!code || !dd) return;
+        if (!byOp[code]) byOp[code] = {};
+        byOp[code][dd] = formatHMSToHHMM(item.total_time);
+      });
+      setMonthlyRussianHours(byOp);
+    } catch (err) {
+      console.error('Error cargando matriz mensual de operator_hours:', err);
+    } finally {
+      setLoadingRussianHours(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isManager && activeTab === 'horas') {
+      fetchMonthlyRussianHours(hoursYear, hoursMonth);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isManager, activeTab, hoursYear, hoursMonth]);
+
+  const handleHoursFileUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setHoursNotice({ type: '', text: '' });
+    try {
+      const matrix = await readExcelRawMatrix(file);
+      setHoursFileMatrix(matrix);
+      setHoursFileName(file.name);
+      setHoursPastedText('');
+    } catch (err) {
+      setHoursNotice({
+        type: 'error',
+        text: `Error al leer ${file.name}: ${err.message}`,
+      });
+    }
+  };
+
+  const handleSaveRussianHours = async () => {
+    if (!supabase) {
+      setHoursNotice({ type: 'error', text: 'Supabase no está configurado.' });
+      return;
+    }
+    if (parsedRussianHours.length === 0) {
+      setHoursNotice({
+        type: 'error',
+        text: 'No se detectaron registros válidos de horas para guardar.',
+      });
+      return;
+    }
+
+    setSavingHours(true);
+    setHoursNotice({ type: '', text: '' });
+
+    try {
+      const batchSize = 500;
+      for (let i = 0; i < parsedRussianHours.length; i += batchSize) {
+        const chunk = parsedRussianHours.slice(i, i + batchSize);
+        const { error } = await supabase
+          .from('operator_hours')
+          .upsert(chunk, { onConflict: 'operator_code,work_date' });
+        if (error) throw error;
+      }
+
+      setHoursNotice({
+        type: 'success',
+        text: `Se guardaron ${parsedHoursSummary.records} registros de ${parsedHoursSummary.operators} operadores en Supabase.`,
+      });
+      setHoursPastedText('');
+      setHoursFileMatrix([]);
+      setHoursFileName('');
+      await Promise.all([
+        fetchMonthlyRussianHours(hoursYear, hoursMonth),
+        fetchDailySupabaseData(workDate),
+      ]);
+    } catch (err) {
+      console.error('Error guardando operator_hours:', err);
+      setHoursNotice({
+        type: 'error',
+        text: err?.message || 'Error al guardar horas en Supabase.',
+      });
+    } finally {
+      setSavingHours(false);
+    }
+  };
+
+  const russianMatrixRows = useMemo(() => {
+    if (!isManager) return [];
+    const q = hoursSearch.trim().toLowerCase();
+    const tlTarget = normalizeText(hoursTL);
+
+    return operatorDirectoryList
+      .filter((op) => {
+        if (hoursTL !== 'Todos' && normalizeText(op.teamLeader) !== tlTarget) {
+          return false;
+        }
+        if (q) {
+          const matchName = String(op.operador || '').toLowerCase().includes(q);
+          const matchCode = String(op.usuario || '').toLowerCase().includes(q);
+          if (!matchName && !matchCode) return false;
+        }
+        return true;
+      })
+      .map((op) => {
+        const code = String(op.usuario || '').trim().toUpperCase();
+        const days = monthlyRussianHours[code] || {};
+        let totalMin = 0;
+        let daysCount = 0;
+        DAYS_01_31.forEach((d) => {
+          const min = parseTimeToMinutes(days[d]);
+          if (min > 0) {
+            totalMin += min;
+            daysCount += 1;
+          }
+        });
+        return {
+          operatorCode: code,
+          operador: op.operador || code,
+          teamLeader: op.teamLeader || 'Sin asignar',
+          days,
+          totalHHMM: formatMinutesToHHMM(totalMin),
+          daysCount,
+        };
+      });
+  }, [isManager, operatorDirectoryList, hoursTL, hoursSearch, monthlyRussianHours]);
+
+  const handleCopyRussianDayColumn = async () => {
+    const lines = russianMatrixRows.map((r) => r.days[copyDayDD] || '00:00');
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopiedToast('day');
+      setTimeout(() => setCopiedToast(''), 1800);
+    } catch (err) {
+      console.error('Error copiando columna de horas:', err);
+    }
+  };
+
+  const handleCopyRussianFullMatrix = async () => {
+    const header = ['Asesor', 'PEROP1AM', 'Total', ...DAYS_01_31].join('\t');
+    const body = russianMatrixRows.map((r) =>
+      [r.operador, r.operatorCode, r.totalHHMM, ...DAYS_01_31.map((d) => r.days[d] || '')].join('\t')
+    );
+    try {
+      await navigator.clipboard.writeText([header, ...body].join('\n'));
+      setCopiedToast('all');
+      setTimeout(() => setCopiedToast(''), 1800);
+    } catch (err) {
+      console.error('Error copiando matriz completa:', err);
+    }
+  };
+
+  // Fuente unificada de historial: en vivo (planillaSheetData) o snapshot (snapshotRows)
+  const unifiedHistoryRows = useMemo(() => {
+    const rawList =
+      selectedSnapshotMonth === 'live'
+        ? planillaSheetData.map((r) => ({
+            operatorCode: r.operatorCode,
+            asesor: r.asesor,
+            teamLeader: r.teamLeader,
+            descanso: r.descanso,
+            horario: r.horario,
+            days: r.days || {},
+          }))
+        : snapshotRows.map((r) => ({
+            operatorCode: r.operator_code,
+            asesor: r.operator_name,
+            teamLeader: r.team_leader,
+            descanso: r.descanso,
+            horario: r.horario,
+            days: r.days_data || {},
+          }));
+
+    return rawList.map((item) => ({
+      ...item,
+      summary: summarizeDays(item.days),
+    }));
+  }, [selectedSnapshotMonth, planillaSheetData, snapshotRows]);
+
+  const filteredHistoryRows = useMemo(() => {
+    if (!isManager) {
+      const ownCode = String(userOperatorCode || '').trim().toUpperCase();
+      return unifiedHistoryRows.filter(
+        (r) => String(r.operatorCode || '').trim().toUpperCase() === ownCode
+      );
+    }
+
+    const q = histSearch.trim().toLowerCase();
+    const tlTarget = normalizeText(histTL);
+
+    return unifiedHistoryRows.filter((r) => {
+      if (histTL !== 'Todos' && normalizeText(r.teamLeader) !== tlTarget) {
+        return false;
+      }
+      if (q) {
+        const matchName = String(r.asesor || '').toLowerCase().includes(q);
+        const matchCode = String(r.operatorCode || '').toLowerCase().includes(q);
+        if (!matchName && !matchCode) return false;
+      }
+      return true;
+    });
+  }, [isManager, unifiedHistoryRows, userOperatorCode, histTL, histSearch]);
+
+  const individualRecord = useMemo(() => {
+    if (!isManager) {
+      return filteredHistoryRows[0] || null;
+    }
+    if (!inspectedOpCode) return null;
+    return (
+      unifiedHistoryRows.find(
+        (r) =>
+          String(r.operatorCode || '').trim().toUpperCase() ===
+          String(inspectedOpCode).trim().toUpperCase()
+      ) || null
+    );
+  }, [isManager, filteredHistoryRows, inspectedOpCode, unifiedHistoryRows]);
+
+  // =========================================================================
+  // RENDERIZADO COMPONENTE DE DETALLE INDIVIDUAL (OPERADOR O DRILL-DOWN)
+  // =========================================================================
+  const renderIndividualPlanilla = (record, showBack = false) => {
+    const stats = record?.summary || {
+      workedDays: 0,
+      totalHours: 0,
+      offDays: 0,
+      absences: 0,
+      permits: 0,
+    };
+
+    return (
+      <>
+        {showBack && (
+          <button
+            type="button"
+            className="gtl-btn-secondary"
+            onClick={() => setInspectedOpCode(null)}
+            style={{
+              marginBottom: '14px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              fontWeight: 700,
+            }}
+          >
+            <ArrowLeft size={15} />
+            <span>Volver al Resumen Mensual</span>
+          </button>
+        )}
+
+        {!record ? (
+          <div className="gtl-card" style={{ textAlign: 'center', padding: '28px', color: 'var(--text-secondary)' }}>
+            No se encontraron registros de planilla para tu código ({userOperatorCode || 'SIN_CODIGO'}) en este período.
+          </div>
+        ) : (
+          <>
+            <div className="gtl-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                <div>
+                  <strong style={{ fontSize: '16px' }}>{record.asesor}</strong>
+                  <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '3px' }}>
+                    <span style={{ fontFamily: 'monospace', color: 'var(--accent-Warm)', fontWeight: 700 }}>
+                      {record.operatorCode}
+                    </span>
+                    {' • '}TL: <strong>{record.teamLeader || '-'}</strong>
+                    {' • '}Descanso: <strong>{record.descanso || '-'}</strong>
+                    {' • '}Horario: <strong>{record.horario || '-'}</strong>
+                  </div>
+                </div>
+                <span className="gtl-pill" style={{ fontSize: '12px' }}>
+                  {selectedSnapshotMonth === 'live'
+                    ? 'Mes Actual (En vivo)'
+                    : `${selectedSnapshotMonth} (Respaldado)`}
+                </span>
+              </div>
+            </div>
+
+            {/* 5 KPIs */}
+            <div className="gtl-kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
+              <div className="gtl-kpi-card">
+                <div className="gtl-kpi-label">Días Trabajados</div>
+                <div className="gtl-kpi-value" style={{ color: 'var(--badge-green-text)' }}>
+                  {stats.workedDays}
+                </div>
+                <div className="gtl-kpi-sub">Con horas registradas</div>
+              </div>
+              <div className="gtl-kpi-card">
+                <div className="gtl-kpi-label">Total Horas</div>
+                <div className="gtl-kpi-value" style={{ color: 'var(--accent-Warm)' }}>
+                  {stats.totalHours}h
+                </div>
+                <div className="gtl-kpi-sub">Acumulado mensual</div>
+              </div>
+              <div className="gtl-kpi-card">
+                <div className="gtl-kpi-label">Descansos (OFF)</div>
+                <div className="gtl-kpi-value" style={{ color: 'var(--text-secondary)' }}>
+                  {stats.offDays}
+                </div>
+                <div className="gtl-kpi-sub">Días libres</div>
+              </div>
+              <div className="gtl-kpi-card">
+                <div className="gtl-kpi-label">Faltas (Fa)</div>
+                <div
+                  className="gtl-kpi-value"
+                  style={{
+                    color: stats.absences > 0 ? 'var(--badge-red-text)' : 'var(--badge-green-text)',
+                  }}
+                >
+                  {stats.absences}
+                </div>
+                <div className="gtl-kpi-sub">Inasistencias</div>
+              </div>
+              <div className="gtl-kpi-card">
+                <div className="gtl-kpi-label">Permisos</div>
+                <div className="gtl-kpi-value" style={{ color: '#818CF8' }}>
+                  {stats.permits}
+                </div>
+                <div className="gtl-kpi-sub">DM / VA / LM / Fe</div>
+              </div>
+            </div>
+
+            {/* Grilla visual 01 al 31 */}
+            <div className="gtl-card">
+              <strong style={{ display: 'block', fontSize: '14px', textTransform: 'uppercase', marginBottom: '14px' }}>
+                Detalle Diario (01 al 31)
+              </strong>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(74px, 1fr))',
+                  gap: '8px',
+                }}
+              >
+                {DAYS_01_31.map((d) => {
+                  const val = record.days?.[d] || '';
+                  const st = getDayCellBadgeStyle(val);
+                  return (
+                    <div
+                      key={d}
+                      style={{
+                        borderRadius: '10px',
+                        padding: '8px 6px',
+                        textAlign: 'center',
+                        background: val ? st.bg : 'var(--bg-elevated)',
+                        border: val ? st.border : '1px solid var(--border-color)',
+                      }}
+                    >
+                      <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)' }}>
+                        Día {d}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: '15px',
+                          fontWeight: 800,
+                          marginTop: '4px',
+                          color: val ? st.color : 'var(--text-muted)',
+                        }}
+                      >
+                        {val || '-'}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </>
+        )}
+      </>
     );
   };
 
-  // KPIs y totales por día
-  const summary = useMemo(() => {
-    let totalSeconds = 0;
-    let totalWorkedDays = 0;
-    let totalDeficientDays = 0;
-    const dayTotals = {};
-    DAYS_ARRAY.forEach((d) => {
-      dayTotals[d] = 0;
-    });
-
-    tableRows.forEach((r) => {
-      totalSeconds += r.totalSeconds;
-      totalWorkedDays += r.workedDays;
-      totalDeficientDays += r.deficientDays;
-      DAYS_ARRAY.forEach((d) => {
-        if (r.dayMap[d]?.secs) {
-          dayTotals[d] += r.dayMap[d].secs;
-        }
-      });
-    });
-
-    const avgDailySeconds =
-      totalWorkedDays > 0 ? totalSeconds / totalWorkedDays : 0;
-
-    return {
-      activeCount: tableRows.length,
-      totalHHMM: formatSecondsToHHMM(totalSeconds),
-      avgDailyHHMM: formatSecondsToHHMM(avgDailySeconds),
-      totalDeficientDays,
-      dayTotals,
-    };
-  }, [tableRows]);
-
-  if (userRole === 'operador') {
+  // =========================================================================
+  // VISTA EXCLUSIVA PARA OPERADOR: MI PLANILLA MENSUAL
+  // =========================================================================
+  if (!isManager) {
     return (
-      <div className="gtl-card">
-        <strong style={{ color: 'var(--badge-red-text)' }}>
-          Acceso restringido: esta vista es exclusiva para Team Leaders y Administradores.
-        </strong>
-      </div>
+      <>
+        <div className="gtl-card">
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '12px',
+            }}
+          >
+            <div>
+              <strong
+                style={{
+                  fontSize: '16px',
+                  textTransform: 'uppercase',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                }}
+              >
+                <CalendarDays size={18} color="var(--accent-Warm)" />
+                <span>📅 Mi Planilla Mensual</span>
+              </strong>
+              <div style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '3px' }}>
+                Consulta tus días trabajados, descansos y asistencias del mes.
+              </div>
+            </div>
+
+            <select
+              className="gtl-select"
+              style={{ width: 'auto', minWidth: '220px', fontWeight: 700 }}
+              value={selectedSnapshotMonth}
+              onChange={(e) => setSelectedSnapshotMonth(e.target.value)}
+            >
+              <option value="live">Mes Actual (En vivo - Excel)</option>
+              {archivedMonths.map((m) => (
+                <option key={m} value={m}>
+                  {m} (Respaldado)
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {loadingSnapshot ? (
+          <div className="gtl-card" style={{ textAlign: 'center', padding: '28px', color: 'var(--text-secondary)' }}>
+            Cargando planilla mensual...
+          </div>
+        ) : (
+          renderIndividualPlanilla(individualRecord, false)
+        )}
+      </>
     );
   }
 
+  // =========================================================================
+  // VISTA ADMIN / TL: PESTAÑA 1 (LLENADO) + PESTAÑA 2 (HISTORIAL)
+  // =========================================================================
   return (
     <>
-      {/* CABECERA Y CONTROLES */}
       <div className="gtl-card">
         <div
           style={{
@@ -366,7 +1467,6 @@ export default function Planilla({
             alignItems: 'center',
             flexWrap: 'wrap',
             gap: '12px',
-            marginBottom: '14px',
           }}
         >
           <div>
@@ -374,465 +1474,1308 @@ export default function Planilla({
               style={{
                 fontSize: '16px',
                 textTransform: 'uppercase',
-                letterSpacing: '0.03em',
-                display: 'flex',
+                display: 'inline-flex',
                 alignItems: 'center',
                 gap: '8px',
               }}
             >
-              <Clock size={18} color="var(--accent-Warm)" />
-              <span>Planilla de Horas — {monthLabel} {selectedYear}</span>
+              <CalendarCheck size={18} color="var(--accent-Warm)" />
+              <span>Planilla y Resguardo RRHH</span>
             </strong>
             <div style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '3px' }}>
-              Control mensual de horas conectadas (formato hh:mm • jornada mínima 08:00).
+              Llenado diario directo al formulario de RRHH y consulta histórica mensual.
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-            <select
-              className="gtl-select"
-              style={{ width: 'auto', fontWeight: 700 }}
-              value={selectedMonth}
-              onChange={(e) => setSelectedMonth(Number(e.target.value))}
-            >
-              {MONTHS.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-
-            <select
-              className="gtl-select"
-              style={{ width: 'auto', fontWeight: 700 }}
-              value={selectedYear}
-              onChange={(e) => setSelectedYear(Number(e.target.value))}
-            >
-              {[2026, 2025, 2027].map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
-
+          <div style={{ display: 'inline-flex', gap: '8px', flexWrap: 'wrap' }}>
             <button
               type="button"
-              className="gtl-btn-primary"
-              onClick={() => setShowImportModal(true)}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+              className={`gtl-btn-secondary ${activeTab === 'llenado' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveTab('llenado');
+                setInspectedOpCode(null);
+              }}
+              style={{ borderRadius: '999px', padding: '7px 14px' }}
             >
-              <Upload size={15} />
-              <span>Cargar Horas (BI-844)</span>
+              📝 Llenado Diario (Envío RRHH)
+            </button>
+            <button
+              type="button"
+              className={`gtl-btn-secondary ${activeTab === 'horas' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveTab('horas');
+                setInspectedOpCode(null);
+              }}
+              style={{ borderRadius: '999px', padding: '7px 14px' }}
+            >
+              ⏱️ Carga de Horas (Rusia)
+            </button>
+            <button
+              type="button"
+              className={`gtl-btn-secondary ${activeTab === 'historial' ? 'active' : ''}`}
+              onClick={() => setActiveTab('historial')}
+              style={{ borderRadius: '999px', padding: '7px 14px' }}
+            >
+              📅 Historial / Resguardo Mensual
             </button>
           </div>
         </div>
+      </div>
 
-        {/* BARRA DE FILTROS */}
-        <div className="gtl-controls-bar" style={{ marginBottom: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <Crown size={15} color="var(--accent-Warm)" />
-            <select
-              className="gtl-select"
-              style={{ minWidth: '220px' }}
-              value={selectedTL}
-              onChange={(e) => {
-                userChangedTLRef.current = true;
-                setSelectedTL(e.target.value);
+      {/* PESTAÑA 1: LLENADO DIARIO */}
+      {activeTab === 'llenado' && (
+        <>
+          <div className="gtl-card">
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '10px',
+                marginBottom: '12px',
               }}
             >
-              <option value="Todos">Todos los Team Leaders</option>
-              {teamLeadersList.map((tl) => (
-                <option key={tl} value={tl}>
-                  {tl}
-                </option>
-              ))}
-            </select>
-          </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <Clock size={15} color="var(--accent-Warm)" />
+                  <input
+                    type="date"
+                    className="gtl-input"
+                    style={{ width: 'auto', fontWeight: 700 }}
+                    value={workDate}
+                    onChange={(e) => setWorkDate(e.target.value)}
+                  />
+                  {hasLoadedHoursForDate ? (
+                    <span
+                      className="gtl-badge gtl-badge-green"
+                      style={{ fontSize: '11px', padding: '4px 8px' }}
+                      title="Horas base cargadas desde Carga de Horas (Rusia) para esta fecha"
+                    >
+                      Fuente: Horas Rusia
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="gtl-badge gtl-badge-amber"
+                      onClick={() => setActiveTab('horas')}
+                      style={{ fontSize: '11px', padding: '4px 8px', cursor: 'pointer', border: 'none' }}
+                      title="Sin horas cargadas para esta fecha; usando BD3 como respaldo. Clic para cargar horas."
+                    >
+                      Respaldo: BD3 (Cargar horas →)
+                    </button>
+                  )}
+                </div>
 
-          <div className="gtl-input-icon-wrap" style={{ flex: '1 1 240px', maxWidth: '340px' }}>
-            <Search size={15} className="gtl-input-icon" />
-            <input
-              type="text"
-              className="gtl-input gtl-input-with-icon"
-              placeholder="Buscar asesor o código PEROP1AM..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* 4 TARJETAS KPI */}
-      <div className="gtl-kpi-grid">
-        <div className="gtl-kpi-card">
-          <div className="gtl-kpi-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Users size={14} color="var(--accent-Warm)" />
-            <span>Asesores en Planilla</span>
-          </div>
-          <div className="gtl-kpi-value" style={{ color: 'var(--accent-Warm)' }}>
-            {summary.activeCount}
-          </div>
-          <div className="gtl-kpi-sub">Operadores activos en BD2</div>
-        </div>
-
-        <div className="gtl-kpi-card">
-          <div className="gtl-kpi-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Clock size={14} color="var(--badge-green-text)" />
-            <span>Total Horas Acumuladas</span>
-          </div>
-          <div className="gtl-kpi-value" style={{ fontFamily: 'monospace', color: 'var(--badge-green-text)' }}>
-            {summary.totalHHMM}
-          </div>
-          <div className="gtl-kpi-sub">Formato hh:mm ({monthLabel})</div>
-        </div>
-
-        <div className="gtl-kpi-card">
-          <div className="gtl-kpi-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Timer size={14} color="#60A5FA" />
-            <span>Promedio Diario</span>
-          </div>
-          <div className="gtl-kpi-value" style={{ fontFamily: 'monospace', color: '#60A5FA' }}>
-            {summary.avgDailyHHMM}
-          </div>
-          <div className="gtl-kpi-sub">Jornada mínima: 08:00</div>
-        </div>
-
-        <div className="gtl-kpi-card">
-          <div className="gtl-kpi-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <AlertTriangle size={14} color="var(--badge-red-text)" />
-            <span>Jornadas Deficientes (&lt; 08:00)</span>
-          </div>
-          <div
-            className="gtl-kpi-value"
-            style={{
-              color:
-                summary.totalDeficientDays > 0
-                  ? 'var(--badge-red-text)'
-                  : 'var(--badge-green-text)',
-            }}
-          >
-            {summary.totalDeficientDays}
-          </div>
-          <div className="gtl-kpi-sub">Días por debajo de 8 horas</div>
-        </div>
-      </div>
-
-      {/* TABLA ESTILO PLANILLA */}
-      <div className="gtl-card">
-        {loadError && (
-          <div
-            style={{
-              marginBottom: '12px',
-              padding: '10px 14px',
-              borderRadius: '8px',
-              background: 'var(--badge-red-bg)',
-              color: 'var(--badge-red-text)',
-              fontSize: '13px',
-              fontWeight: 700,
-            }}
-          >
-            {loadError}
-          </div>
-        )}
-
-        <div className="gtl-table-scroll-20">
-          <table className="gtl-table gtl-ventas-mes-table">
-            <thead>
-              <tr>
-                <th
-                  className="gtl-sticky-col"
-                  style={{ left: 0, minWidth: '210px', width: '210px', textAlign: 'left', cursor: 'pointer', zIndex: 8 }}
-                  onClick={() => handleSort('operador')}
-                >
-                  Asesor {renderSortIcon('operador')}
-                </th>
-                <th
-                  className="gtl-sticky-col"
-                  style={{ left: '210px', minWidth: '135px', width: '135px', textAlign: 'center', cursor: 'pointer', zIndex: 8 }}
-                  onClick={() => handleSort('usuario')}
-                >
-                  Código {renderSortIcon('usuario')}
-                </th>
-                <th
-                  className="gtl-sticky-col"
-                  style={{ left: '345px', minWidth: '105px', width: '105px', textAlign: 'center', cursor: 'pointer', zIndex: 8 }}
-                  onClick={() => handleSort('descanso')}
-                >
-                  Descanso {renderSortIcon('descanso')}
-                </th>
-                <th
-                  className="gtl-sticky-col"
-                  style={{ left: '450px', minWidth: '95px', width: '95px', textAlign: 'center', cursor: 'pointer', zIndex: 8 }}
-                  onClick={() => handleSort('totalSeconds')}
-                >
-                  Total Mes {renderSortIcon('totalSeconds')}
-                </th>
-                <th
-                  className="gtl-sticky-col gtl-sticky-edge"
-                  style={{ left: '545px', minWidth: '72px', width: '72px', textAlign: 'center', cursor: 'pointer', zIndex: 8 }}
-                  onClick={() => handleSort('deficientDays')}
-                  title="Días con menos de 08:00 horas"
-                >
-                  &lt; 8H {renderSortIcon('deficientDays')}
-                </th>
-
-                {dayColumns.map((col) => (
-                  <th
-                    key={col.day}
-                    onClick={() => handleSort(`day_${col.day}`)}
-                    style={{
-                      textAlign: 'center',
-                      minWidth: '64px',
-                      padding: '6px 4px',
-                      cursor: 'pointer',
-                      opacity: col.isValidDay ? 1 : 0.45,
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <Crown size={15} color="var(--accent-Warm)" />
+                  <select
+                    className="gtl-select"
+                    style={{ width: 'auto', minWidth: '190px', fontWeight: 700 }}
+                    value={selectedTL}
+                    onChange={(e) => {
+                      userChangedTLRef.current = true;
+                      setSelectedTL(e.target.value);
                     }}
-                    title={`Ordenar por día ${col.dayPadded} (${col.abbr})`}
                   >
-                    <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', lineHeight: 1.1 }}>
-                      {col.abbr}
-                    </div>
-                    <div style={{ fontSize: '12px', fontWeight: 800, lineHeight: 1.2 }}>
-                      {col.dayPadded} {renderSortIcon(`day_${col.day}`)}
-                    </div>
-                  </th>
-                ))}
-              </tr>
-            </thead>
+                    <option value="Todos">Todos los Team Leaders</option>
+                    {teamLeadersList.map((tl) => (
+                      <option key={tl} value={tl}>
+                        {tl}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={36} style={{ textAlign: 'center', padding: '28px', color: 'var(--text-secondary)' }}>
-                    Cargando planilla mensual de horas...
-                  </td>
-                </tr>
-              ) : tableRows.length === 0 ? (
-                <tr>
-                  <td colSpan={36} style={{ textAlign: 'center', padding: '28px', color: 'var(--text-secondary)' }}>
-                    No se encontraron asesores para el filtro seleccionado.
-                  </td>
-                </tr>
-              ) : (
-                tableRows.map((row) => (
-                  <tr key={row.usuario}>
-                    <td
-                      className="gtl-sticky-col"
-                      style={{
-                        left: 0,
-                        minWidth: '210px',
-                        width: '210px',
-                        textAlign: 'left',
-                        whiteSpace: 'nowrap',
-                        fontWeight: 700,
-                      }}
-                    >
-                      <div>{row.operador}</div>
-                      {selectedTL === 'Todos' && (
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>
-                          {row.teamLeader}
-                        </div>
-                      )}
-                    </td>
+                <div className="gtl-input-icon-wrap" style={{ minWidth: '210px' }}>
+                  <Search size={14} className="gtl-input-icon" />
+                  <input
+                    type="text"
+                    className="gtl-input gtl-input-with-icon"
+                    placeholder="Buscar asesor o código..."
+                    value={dailySearch}
+                    onChange={(e) => setDailySearch(e.target.value)}
+                  />
+                </div>
+              </div>
 
-                    <td
-                      className="gtl-sticky-col"
-                      style={{
-                        left: '210px',
-                        minWidth: '135px',
-                        width: '135px',
-                        textAlign: 'center',
-                        fontFamily: 'monospace',
-                        fontSize: '12px',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {row.usuario}
-                    </td>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className={`gtl-btn-secondary ${allVisiblePendingSelected ? 'active' : ''}`}
+                  onClick={handleTogglePendingVisible}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <CheckSquare size={15} />
+                  <span>
+                    {allVisiblePendingSelected
+                      ? 'Deseleccionar visibles'
+                      : 'Seleccionar pendientes'}
+                  </span>
+                </button>
 
-                    <td
-                      className="gtl-sticky-col"
-                      style={{
-                        left: '345px',
-                        minWidth: '105px',
-                        width: '105px',
-                        textAlign: 'center',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        color: 'var(--text-secondary)',
-                      }}
-                    >
-                      {row.descanso || '-'}
-                    </td>
+                {hiddenSelectedCount > 0 && (
+                  <button
+                    type="button"
+                    className="gtl-btn-secondary"
+                    onClick={() => setSelectedCodes({})}
+                    style={{
+                      fontSize: '12px',
+                      color: 'var(--badge-amber-text)',
+                      borderColor: 'rgba(245, 158, 11, 0.35)',
+                    }}
+                    title="Limpiar selecciones de otros filtros"
+                  >
+                    Limpiar ocultos ({hiddenSelectedCount})
+                  </button>
+                )}
 
-                    <td
-                      className="gtl-sticky-col"
-                      style={{
-                        left: '450px',
-                        minWidth: '95px',
-                        width: '95px',
-                        textAlign: 'center',
-                        fontFamily: 'monospace',
-                        fontWeight: 800,
-                        color: 'var(--accent-Warm)',
-                      }}
-                    >
-                      {row.totalHHMM}
-                    </td>
+                <button
+                  type="button"
+                  className="gtl-btn-primary"
+                  disabled={selectedDailyRows.length === 0 || Boolean(sendingProgress)}
+                  onClick={handleBatchSubmit}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Send size={15} />
+                  <span>
+                    {sendingProgress ||
+                      `🚀 Enviar Planilla Seleccionada (${selectedDailyRows.length})`}
+                  </span>
+                </button>
+              </div>
+            </div>
 
-                    <td
-                      className="gtl-sticky-col gtl-sticky-edge"
-                      style={{
-                        left: '545px',
-                        minWidth: '72px',
-                        width: '72px',
-                        textAlign: 'center',
-                      }}
-                    >
-                      <span
-                        className={`gtl-badge ${
-                          row.deficientDays > 0 ? 'gtl-badge-red' : 'gtl-badge-green'
-                        }`}
-                      >
-                        {row.deficientDays}
-                      </span>
-                    </td>
+            {dailyNotice.text && (
+              <div
+                style={{
+                  marginTop: '10px',
+                  padding: '10px 14px',
+                  borderRadius: '8px',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  background:
+                    dailyNotice.type === 'error'
+                      ? 'var(--badge-red-bg)'
+                      : 'var(--badge-green-bg)',
+                  color:
+                    dailyNotice.type === 'error'
+                      ? 'var(--badge-red-text)'
+                      : 'var(--badge-green-text)',
+                }}
+              >
+                {dailyNotice.type === 'error' ? (
+                  <AlertCircle size={16} />
+                ) : (
+                  <CheckCircle2 size={16} />
+                )}
+                <span>{dailyNotice.text}</span>
+              </div>
+            )}
+          </div>
 
-                    {dayColumns.map((col) => {
-                      if (!col.isValidDay) {
-                        return (
-                          <td
-                            key={col.day}
-                            style={{ textAlign: 'center', padding: '8px 4px', opacity: 0.3 }}
-                          />
-                        );
-                      }
-
-                      const cell = row.dayMap[col.day];
-                      if (!cell) {
-                        const isRestDay =
-                          row.descansoAbbr && row.descansoAbbr === col.abbr;
-                        return (
-                          <td
-                            key={col.day}
-                            style={{ textAlign: 'center', padding: '8px 4px' }}
-                          >
-                            {isRestDay ? (
-                              <span
-                                style={{
-                                  fontSize: '10px',
-                                  fontWeight: 700,
-                                  padding: '2px 5px',
-                                  borderRadius: '4px',
-                                  background: 'rgba(148, 163, 184, 0.14)',
-                                  color: 'var(--text-muted)',
-                                }}
-                                title={`Día de descanso (${row.descanso})`}
-                              >
-                                OFF
-                              </span>
-                            ) : null}
-                          </td>
-                        );
-                      }
-
-                      return (
-                        <td
-                          key={col.day}
+          <div className="gtl-card">
+            {/* TABLA DE ESCRITORIO (> 1100px) */}
+            <div className="gtl-desktop-planilla-table">
+              <div className="gtl-table-scroll-x">
+                <table className="gtl-table" style={{ width: '100%', tableLayout: 'auto' }}>
+                  <thead>
+                    <tr>
+                      <th style={{ width: '36px', textAlign: 'center', padding: '10px 6px' }}>
+                        <input
+                          type="checkbox"
+                          checked={allVisibleSelected}
+                          onChange={handleToggleAllVisible}
                           title={
-                            cell.isCompliant
-                              ? `Día ${col.dayPadded}: Jornada completa (${cell.rawHMS})`
-                              : `Tiempo deficiente (${cell.rawHMS}): faltaron ${cell.missingHMS} para 08:00:00`
+                            allVisibleSelected
+                              ? 'Deseleccionar todos los visibles'
+                              : 'Seleccionar todos los visibles'
                           }
-                          style={{
-                            textAlign: 'center',
-                            padding: '8px 4px',
-                            fontFamily: 'monospace',
-                            fontSize: '12px',
-                            fontWeight: 700,
-                            whiteSpace: 'nowrap',
-                            background: cell.isCompliant
-                              ? 'var(--badge-green-bg)'
-                              : 'var(--badge-red-bg)',
-                            color: cell.isCompliant
-                              ? 'var(--badge-green-text)'
-                              : 'var(--badge-red-text)',
-                          }}
-                        >
-                          {cell.hhmm}
+                          style={{ width: '16px', height: '16px', cursor: 'pointer' }}
+                        />
+                      </th>
+                      <th style={{ textAlign: 'left', minWidth: '175px', padding: '10px 8px' }}>Asesor</th>
+                      <th style={{ textAlign: 'center', minWidth: '108px', padding: '10px 6px' }}>Turno / Off</th>
+                      <th style={{ textAlign: 'center', width: '74px', padding: '10px 6px' }}>HR</th>
+                      <th style={{ textAlign: 'center', width: '82px', padding: '10px 6px' }}>Adic. (min)</th>
+                      <th style={{ textAlign: 'center', width: '76px', padding: '10px 6px' }}>Planilla</th>
+                      <th style={{ textAlign: 'center', width: '58px', padding: '10px 6px' }}>HE</th>
+                      <th style={{ textAlign: 'left', minWidth: '155px', padding: '10px 8px' }}>Observación</th>
+                      <th style={{ textAlign: 'center', minWidth: '114px', padding: '10px 6px' }}>Estado / Link</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {loadingDaily ? (
+                      <tr>
+                        <td colSpan={9} style={{ textAlign: 'center', padding: '26px', color: 'var(--text-secondary)' }}>
+                          Cargando ajustes y envíos del {workDate}...
                         </td>
-                      );
-                    })}
-                  </tr>
+                      </tr>
+                    ) : dailyRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} style={{ textAlign: 'center', padding: '26px', color: 'var(--text-secondary)' }}>
+                          No hay operadores para el filtro seleccionado.
+                        </td>
+                      </tr>
+                    ) : (
+                      dailyRows.map((row) => (
+                        <tr key={row.operatorCode}>
+                          <td style={{ textAlign: 'center', padding: '8px 6px' }}>
+                            <input
+                              type="checkbox"
+                              checked={Boolean(selectedCodes[row.operatorCode])}
+                              onChange={(e) =>
+                                setSelectedCodes((prev) => ({
+                                  ...prev,
+                                  [row.operatorCode]: e.target.checked,
+                                }))
+                              }
+                              style={{ width: '16px', height: '16px', cursor: 'pointer' }}
+                            />
+                          </td>
+
+                          <td style={{ textAlign: 'left', whiteSpace: 'nowrap', padding: '8px 8px' }}>
+                            <div style={{ fontWeight: 700, fontSize: '13px' }}>{row.operador}</div>
+                            <div style={{ fontSize: '11px', fontFamily: 'monospace', color: 'var(--text-muted)' }}>
+                              {row.operatorCode}
+                              {selectedTL === 'Todos' && ` • ${row.teamLeader}`}
+                            </div>
+                          </td>
+
+                          {/* TURNO / OFF FUSIONADOS */}
+                          <td style={{ textAlign: 'center', padding: '8px 6px' }}>
+                            <div>
+                              {row.hasBd2Horario ? (
+                                <span style={{ fontWeight: 700, fontSize: '12px', fontFamily: 'monospace' }}>
+                                  {row.horario}
+                                </span>
+                              ) : (
+                                <input
+                                  type="text"
+                                  className="gtl-input"
+                                  placeholder="13:00-22:00"
+                                  value={row.horario}
+                                  onChange={(e) =>
+                                    updateRowEdit(row.operatorCode, { horario: e.target.value })
+                                  }
+                                  style={{ padding: '3px 6px', fontSize: '11px', width: '98px', textAlign: 'center' }}
+                                />
+                              )}
+                            </div>
+                            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px', fontWeight: 600 }}>
+                              {row.hasBd2Descanso ? (
+                                <span>Off: {row.descanso}</span>
+                              ) : (
+                                <select
+                                  className="gtl-select"
+                                  value={row.descanso}
+                                  onChange={(e) =>
+                                    updateRowEdit(row.operatorCode, { descanso: e.target.value })
+                                  }
+                                  style={{ padding: '2px 4px', fontSize: '11px', width: 'auto' }}
+                                >
+                                  <option value="">Off: --</option>
+                                  {WEEKDAYS_UPPER.map((d) => (
+                                    <option key={d} value={d}>
+                                      {d}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                            </div>
+                          </td>
+
+                          <td style={{ textAlign: 'center', padding: '8px 6px' }}>
+                            <input
+                              type="text"
+                              className="gtl-input"
+                              value={row.hrText}
+                              onChange={(e) => handleHrChange(row, e.target.value)}
+                              style={{
+                                width: '62px',
+                                padding: '4px 5px',
+                                fontSize: '12px',
+                                fontFamily: 'monospace',
+                                textAlign: 'center',
+                              }}
+                              title="Horas base (HH:MM)"
+                            />
+                          </td>
+
+                          <td style={{ textAlign: 'center', padding: '8px 6px' }}>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                              <input
+                                type="number"
+                                min="0"
+                                step="1"
+                                className="gtl-input"
+                                value={row.additionalMinutesInput}
+                                onChange={(e) =>
+                                  handleAdditionalMinutesChange(row, e.target.value)
+                                }
+                                style={{
+                                  width: '58px',
+                                  padding: '4px 4px',
+                                  fontSize: '12px',
+                                  fontWeight: row.additionalMinutes > 0 ? 700 : 500,
+                                  textAlign: 'center',
+                                }}
+                                title={row.additionalReason || 'Tiempo adicional en minutos'}
+                              />
+                              <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 700 }}>
+                                m
+                              </span>
+                            </div>
+                          </td>
+
+                          <td style={{ textAlign: 'center', padding: '8px 6px' }}>
+                            <select
+                              className="gtl-select"
+                              value={row.hoursSent}
+                              onChange={(e) =>
+                                updateRowEdit(row.operatorCode, { hoursSent: e.target.value })
+                              }
+                              style={{ padding: '4px 6px', fontSize: '12px', fontWeight: 800, width: '68px' }}
+                            >
+                              {PLANILLA_STATUS_OPTIONS.map((opt) => (
+                                <option key={opt || 'empty'} value={opt}>
+                                  {opt || '--'}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+
+                          <td style={{ textAlign: 'center', padding: '8px 6px' }}>
+                            <input
+                              type="number"
+                              min="0"
+                              className="gtl-input"
+                              value={row.heHours}
+                              onChange={(e) =>
+                                updateRowEdit(row.operatorCode, { heHours: e.target.value })
+                              }
+                              style={{ width: '50px', padding: '4px 4px', fontSize: '12px', textAlign: 'center' }}
+                            />
+                          </td>
+
+                          <td style={{ textAlign: 'left', padding: '8px 8px' }}>
+                            <input
+                              type="text"
+                              className="gtl-input"
+                              placeholder="Observación..."
+                              value={row.observation}
+                              onChange={(e) =>
+                                updateRowEdit(row.operatorCode, { observation: e.target.value })
+                              }
+                              style={{ padding: '5px 8px', fontSize: '12px' }}
+                            />
+                          </td>
+
+                          <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '8px 6px' }}>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                              {row.isSent ? (
+                                <span className="gtl-badge gtl-badge-green" style={{ fontSize: '11px', padding: '4px 8px' }}>
+                                  Enviado ✅
+                                </span>
+                              ) : (
+                                <span className="gtl-badge gtl-badge-amber" style={{ fontSize: '11px', padding: '4px 8px' }}>
+                                  Pendiente
+                                </span>
+                              )}
+                              <a
+                                href={buildPrefilledFormUrl(row, workDate)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="gtl-btn-secondary"
+                                title="Abrir Google Form pre-llenado"
+                                style={{ padding: '4px 6px', display: 'inline-flex', alignItems: 'center' }}
+                              >
+                                <ExternalLink size={13} />
+                              </a>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* TARJETAS EDITABLES EN PANTALLA ANGOSTA / DIVIDIDA (<= 1100px) */}
+            <div className="gtl-mobile-planilla-cards">
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '6px 10px',
+                  borderRadius: '8px',
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-color)',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                }}
+              >
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    onChange={handleToggleAllVisible}
+                    style={{ width: '16px', height: '16px' }}
+                  />
+                  <span>Seleccionar todos los visibles ({dailyRows.length})</span>
+                </label>
+                <span style={{ color: 'var(--accent-Warm)' }}>
+                  {selectedDailyRows.length} sel.
+                </span>
+              </div>
+
+              {loadingDaily ? (
+                <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-secondary)' }}>
+                  Cargando ajustes y envíos del {workDate}...
+                </div>
+              ) : dailyRows.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-secondary)' }}>
+                  No hay operadores para el filtro seleccionado.
+                </div>
+              ) : (
+                dailyRows.map((row) => (
+                  <div
+                    key={`card_${row.operatorCode}`}
+                    style={{
+                      borderRadius: '12px',
+                      border: selectedCodes[row.operatorCode]
+                        ? '1px solid var(--accent-Warm)'
+                        : '1px solid var(--border-color)',
+                      background: 'var(--bg-elevated)',
+                      padding: '12px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px',
+                    }}
+                  >
+                    {/* Fila superior: Checkbox + Asesor + Estado/Link */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selectedCodes[row.operatorCode])}
+                          onChange={(e) =>
+                            setSelectedCodes((prev) => ({
+                              ...prev,
+                              [row.operatorCode]: e.target.checked,
+                            }))
+                          }
+                          style={{ width: '17px', height: '17px', cursor: 'pointer', flexShrink: 0 }}
+                        />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 800, fontSize: '14px' }}>{row.operador}</div>
+                          <div style={{ fontSize: '11px', fontFamily: 'monospace', color: 'var(--text-muted)' }}>
+                            {row.operatorCode} • {row.teamLeader}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        {row.isSent ? (
+                          <span className="gtl-badge gtl-badge-green" style={{ fontSize: '11px', padding: '4px 8px' }}>
+                            Enviado ✅
+                          </span>
+                        ) : (
+                          <span className="gtl-badge gtl-badge-amber" style={{ fontSize: '11px', padding: '4px 8px' }}>
+                            Pendiente
+                          </span>
+                        )}
+                        <a
+                          href={buildPrefilledFormUrl(row, workDate)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="gtl-btn-secondary"
+                          title="Abrir Google Form pre-llenado"
+                          style={{ padding: '4px 7px', display: 'inline-flex', alignItems: 'center' }}
+                        >
+                          <ExternalLink size={13} />
+                        </a>
+                      </div>
+                    </div>
+
+                    {/* Fila inferior: Grid responsive de campos editables */}
+                    <div
+                      style={{
+                        borderTop: '1px solid var(--border-color)',
+                        paddingTop: '10px',
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(115px, 1fr))',
+                        gap: '8px',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '3px' }}>
+                          HR (HH:MM)
+                        </div>
+                        <input
+                          type="text"
+                          className="gtl-input"
+                          value={row.hrText}
+                          onChange={(e) => handleHrChange(row, e.target.value)}
+                          style={{ width: '100%', maxWidth: '86px', padding: '5px 6px', fontSize: '12px', fontFamily: 'monospace', textAlign: 'center' }}
+                        />
+                      </div>
+
+                      <div>
+                        <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '3px' }}>
+                          ADIC. (MIN)
+                        </div>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            className="gtl-input"
+                            value={row.additionalMinutesInput}
+                            onChange={(e) =>
+                              handleAdditionalMinutesChange(row, e.target.value)
+                            }
+                            style={{ width: '58px', padding: '5px 5px', fontSize: '12px', fontWeight: row.additionalMinutes > 0 ? 700 : 500, textAlign: 'center' }}
+                          />
+                          <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 700 }}>
+                            m
+                          </span>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '3px' }}>
+                          PLANILLA
+                        </div>
+                        <select
+                          className="gtl-select"
+                          value={row.hoursSent}
+                          onChange={(e) =>
+                            updateRowEdit(row.operatorCode, { hoursSent: e.target.value })
+                          }
+                          style={{ padding: '5px 6px', fontSize: '12px', fontWeight: 800 }}
+                        >
+                          {PLANILLA_STATUS_OPTIONS.map((opt) => (
+                            <option key={opt || 'empty'} value={opt}>
+                              {opt || '--'}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '3px' }}>
+                          HE
+                        </div>
+                        <input
+                          type="number"
+                          min="0"
+                          className="gtl-input"
+                          value={row.heHours}
+                          onChange={(e) =>
+                            updateRowEdit(row.operatorCode, { heHours: e.target.value })
+                          }
+                          style={{ padding: '5px 6px', fontSize: '12px', textAlign: 'center' }}
+                        />
+                      </div>
+
+                      <div>
+                        <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '3px' }}>
+                          TURNO / OFF
+                        </div>
+                        <div style={{ fontSize: '11px', fontWeight: 700 }}>
+                          {row.hasBd2Horario ? row.horario : (
+                            <input
+                              type="text"
+                              className="gtl-input"
+                              placeholder="13:00-22:00"
+                              value={row.horario}
+                              onChange={(e) =>
+                                updateRowEdit(row.operatorCode, { horario: e.target.value })
+                              }
+                              style={{ padding: '4px 6px', fontSize: '11px' }}
+                            />
+                          )}
+                          <div style={{ color: 'var(--text-muted)', marginTop: '2px' }}>
+                            Off: {row.descanso || '--'}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ gridColumn: '1 / -1' }}>
+                        <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '3px' }}>
+                          OBSERVACIÓN
+                        </div>
+                        <input
+                          type="text"
+                          className="gtl-input"
+                          placeholder="Observación opcional..."
+                          value={row.observation}
+                          onChange={(e) =>
+                            updateRowEdit(row.operatorCode, { observation: e.target.value })
+                          }
+                          style={{ padding: '6px 8px', fontSize: '12px' }}
+                        />
+                      </div>
+                    </div>
+                  </div>
                 ))
               )}
-            </tbody>
+            </div>
+          </div>
+        </>
+      )}
 
-            <tfoot>
-              <tr>
-                <td
-                  className="gtl-sticky-col"
-                  style={{ left: 0, textAlign: 'left', fontWeight: 800 }}
+      {/* PESTAÑA 3: CARGA DE HORAS (RUSIA) — ADMIN / TL */}
+      {activeTab === 'horas' && (
+        <>
+          <div className="gtl-card">
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '10px',
+                marginBottom: '12px',
+              }}
+            >
+              <div>
+                <strong style={{ fontSize: '15px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                  <ClipboardPaste size={17} color="var(--accent-Warm)" />
+                  <span>Importar Horas Conectadas (BI-844 / Horas de Rusia)</span>
+                </strong>
+                <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                  Pega uno o varios días de BI-844 (detecta fechas YYYY-MM-DD) o una matriz mensual (01..31) para alimentar Llenado Diario y el cuadro de Horas de Rusia.
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <select
+                  className="gtl-select"
+                  value={hoursFormatMode}
+                  onChange={(e) => setHoursFormatMode(e.target.value)}
+                  style={{ width: 'auto', fontWeight: 700 }}
                 >
-                  TOTALES ({summary.activeCount})
-                </td>
-                <td className="gtl-sticky-col" style={{ left: '210px' }} />
-                <td className="gtl-sticky-col" style={{ left: '345px' }} />
-                <td
-                  className="gtl-sticky-col"
-                  style={{
-                    left: '450px',
-                    textAlign: 'center',
-                    fontFamily: 'monospace',
-                    fontWeight: 800,
-                    color: 'var(--accent-Warm)',
-                  }}
-                >
-                  {summary.totalHHMM}
-                </td>
-                <td
-                  className="gtl-sticky-col gtl-sticky-edge"
-                  style={{
-                    left: '545px',
-                    textAlign: 'center',
-                    fontWeight: 800,
-                    color: 'var(--badge-red-text)',
-                  }}
-                >
-                  {summary.totalDeficientDays}
-                </td>
-                {dayColumns.map((col) => {
-                  const daySecs = summary.dayTotals[col.day] || 0;
-                  return (
-                    <td
-                      key={col.day}
-                      style={{
-                        textAlign: 'center',
-                        padding: '8px 4px',
-                        fontFamily: 'monospace',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                      }}
+                  <option value="auto">Modo: Auto-detectar</option>
+                  <option value="daily">BI-844 (1 o varios días)</option>
+                  <option value="monthly">Matriz Mensual (01..31)</option>
+                </select>
+
+                {detectedHoursMode === 'daily' ? (
+                  <input
+                    type="date"
+                    className="gtl-input"
+                    value={hoursImportDate}
+                    onChange={(e) => setHoursImportDate(e.target.value)}
+                    style={{ width: 'auto', fontWeight: 700 }}
+                    title="Fecha por defecto si el pegado no incluye columna YYYY-MM-DD"
+                  />
+                ) : (
+                  <div style={{ display: 'inline-flex', gap: '6px' }}>
+                    <select
+                      className="gtl-select"
+                      value={hoursMonth}
+                      onChange={(e) => setHoursMonth(Number(e.target.value))}
+                      style={{ width: 'auto' }}
                     >
-                      {col.isValidDay && daySecs > 0
-                        ? formatSecondsToHHMM(daySecs)
-                        : ''}
-                    </td>
-                  );
-                })}
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </div>
+                      {MONTHS_ES_FULL.map((m, idx) => (
+                        <option key={m} value={idx + 1}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      className="gtl-input"
+                      value={hoursYear}
+                      onChange={(e) => setHoursYear(Number(e.target.value) || new Date().getFullYear())}
+                      style={{ width: '82px', textAlign: 'center' }}
+                    />
+                  </div>
+                )}
 
-      {showImportModal && (
-        <ImportBi844HoursModal
-          defaultYear={selectedYear}
-          defaultMonth={selectedMonth}
-          onClose={() => setShowImportModal(false)}
-          onImported={() => setReloadKey((k) => k + 1)}
-        />
+                <label
+                  className="gtl-btn-secondary"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}
+                >
+                  <Upload size={14} />
+                  <span>{hoursFileName ? hoursFileName : 'Subir Excel/CSV'}</span>
+                  <input
+                    type="file"
+                    accept=".xlsx,.xls,.csv,.txt"
+                    hidden
+                    onChange={handleHoursFileUpload}
+                  />
+                </label>
+              </div>
+            </div>
+
+            <textarea
+              className="gtl-input"
+              rows={5}
+              placeholder="Pega aquí la tabla copiada desde BI-844 (1 día o varios días seguidos con YYYY-MM-DD) o desde el Excel de Horas de Rusia (01..31)..."
+              value={hoursPastedText}
+              onChange={(e) => {
+                setHoursPastedText(e.target.value);
+                if (e.target.value) {
+                  setHoursFileMatrix([]);
+                  setHoursFileName('');
+                }
+              }}
+              style={{ width: '100%', fontFamily: 'monospace', fontSize: '12px', resize: 'vertical' }}
+            />
+
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '10px',
+                marginTop: '10px',
+              }}
+            >
+              <div style={{ fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                {parsedHoursSummary.records > 0 ? (
+                  <span>
+                    Detectados <strong style={{ color: 'var(--accent-Warm)' }}>{parsedHoursSummary.records}</strong> registros de{' '}
+                    <strong>{parsedHoursSummary.operators}</strong> operadores
+                    {parsedHoursSummary.dates.length > 0 && (
+                      <>
+                        {' '}• Fechas:{' '}
+                        <span style={{ fontFamily: 'monospace' }}>
+                          {parsedHoursSummary.dates.length <= 3
+                            ? parsedHoursSummary.dates.join(', ')
+                            : `${parsedHoursSummary.dates[0]} .. ${parsedHoursSummary.dates[parsedHoursSummary.dates.length - 1]} (${parsedHoursSummary.dates.length} días)`}
+                        </span>
+                      </>
+                    )}
+                  </span>
+                ) : (
+                  <span>Esperando datos pegados o archivo para procesar.</span>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                {(hoursPastedText || hoursFileName) && (
+                  <button
+                    type="button"
+                    className="gtl-btn-secondary"
+                    onClick={() => {
+                      setHoursPastedText('');
+                      setHoursFileMatrix([]);
+                      setHoursFileName('');
+                      setHoursNotice({ type: '', text: '' });
+                    }}
+                  >
+                    Limpiar
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="gtl-btn-primary"
+                  disabled={savingHours || parsedHoursSummary.records === 0}
+                  onClick={handleSaveRussianHours}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Database size={15} />
+                  <span>{savingHours ? 'Guardando...' : 'Guardar Horas en Supabase'}</span>
+                </button>
+              </div>
+            </div>
+
+            {hoursNotice.text && (
+              <div
+                style={{
+                  marginTop: '10px',
+                  padding: '10px 14px',
+                  borderRadius: '8px',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  background:
+                    hoursNotice.type === 'error'
+                      ? 'var(--badge-red-bg)'
+                      : 'var(--badge-green-bg)',
+                  color:
+                    hoursNotice.type === 'error'
+                      ? 'var(--badge-red-text)'
+                      : 'var(--badge-green-text)',
+                }}
+              >
+                {hoursNotice.type === 'error' ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}
+                <span>{hoursNotice.text}</span>
+              </div>
+            )}
+          </div>
+
+          <div className="gtl-card">
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '10px',
+                marginBottom: '12px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <strong style={{ fontSize: '14px', marginRight: '4px' }}>
+                  Cuadro Horas de Rusia
+                </strong>
+                <select
+                  className="gtl-select"
+                  value={hoursMonth}
+                  onChange={(e) => setHoursMonth(Number(e.target.value))}
+                  style={{ width: 'auto', fontWeight: 700 }}
+                >
+                  {MONTHS_ES_FULL.map((m, idx) => (
+                    <option key={m} value={idx + 1}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  className="gtl-input"
+                  value={hoursYear}
+                  onChange={(e) => setHoursYear(Number(e.target.value) || new Date().getFullYear())}
+                  style={{ width: '80px', textAlign: 'center', fontWeight: 700 }}
+                />
+                <select
+                  className="gtl-select"
+                  value={hoursTL}
+                  onChange={(e) => setHoursTL(e.target.value)}
+                  style={{ width: 'auto', minWidth: '180px' }}
+                >
+                  <option value="Todos">Todos los Team Leaders</option>
+                  {teamLeadersList.map((tl) => (
+                    <option key={tl} value={tl}>
+                      {tl}
+                    </option>
+                  ))}
+                </select>
+                <div className="gtl-input-icon-wrap" style={{ minWidth: '190px' }}>
+                  <Search size={14} className="gtl-input-icon" />
+                  <input
+                    type="text"
+                    className="gtl-input gtl-input-with-icon"
+                    placeholder="Buscar asesor o código..."
+                    value={hoursSearch}
+                    onChange={(e) => setHoursSearch(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <select
+                  className="gtl-select"
+                  value={copyDayDD}
+                  onChange={(e) => setCopyDayDD(e.target.value)}
+                  style={{ width: 'auto', fontWeight: 700 }}
+                  title="Día a copiar para pegar en la columna de Horas de Rusia"
+                >
+                  {DAYS_01_31.map((d) => (
+                    <option key={d} value={d}>
+                      Día {d}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="gtl-btn-secondary"
+                  onClick={handleCopyRussianDayColumn}
+                  disabled={russianMatrixRows.length === 0}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  {copiedToast === 'day' ? <Check size={14} /> : <Copy size={14} />}
+                  <span>{copiedToast === 'day' ? 'Columna copiada' : `Copiar Día ${copyDayDD}`}</span>
+                </button>
+                <button
+                  type="button"
+                  className="gtl-btn-secondary"
+                  onClick={handleCopyRussianFullMatrix}
+                  disabled={russianMatrixRows.length === 0}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  {copiedToast === 'all' ? <Check size={14} /> : <Copy size={14} />}
+                  <span>{copiedToast === 'all' ? 'Cuadro copiado' : 'Copiar Cuadro TSV'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="gtl-table-scroll-20">
+              <table className="gtl-table gtl-ventas-mes-table">
+                <thead>
+                  <tr>
+                    <th
+                      className="gtl-sticky-col"
+                      style={{ left: 0, minWidth: '210px', width: '210px', textAlign: 'left', zIndex: 8 }}
+                    >
+                      Asesor
+                    </th>
+                    <th
+                      className="gtl-sticky-col"
+                      style={{ left: '210px', minWidth: '130px', width: '130px', textAlign: 'center', zIndex: 8 }}
+                    >
+                      PEROP1AM
+                    </th>
+                    <th
+                      className="gtl-sticky-col"
+                      style={{ left: '340px', minWidth: '78px', width: '78px', textAlign: 'center', zIndex: 8 }}
+                    >
+                      Total
+                    </th>
+                    <th
+                      className="gtl-sticky-col gtl-sticky-edge"
+                      style={{ left: '418px', minWidth: '58px', width: '58px', textAlign: 'center', zIndex: 8 }}
+                    >
+                      Días
+                    </th>
+                    {DAYS_01_31.map((d) => (
+                      <th
+                        key={d}
+                        style={{
+                          textAlign: 'center',
+                          minWidth: '54px',
+                          padding: '8px 4px',
+                          color: d === copyDayDD ? 'var(--accent-Warm)' : undefined,
+                        }}
+                      >
+                        {d}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {loadingRussianHours ? (
+                    <tr>
+                      <td colSpan={35} style={{ textAlign: 'center', padding: '26px', color: 'var(--text-secondary)' }}>
+                        Cargando horas registradas de {MONTHS_ES_FULL[hoursMonth - 1]} {hoursYear}...
+                      </td>
+                    </tr>
+                  ) : russianMatrixRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={35} style={{ textAlign: 'center', padding: '26px', color: 'var(--text-secondary)' }}>
+                        No hay operadores para el filtro seleccionado.
+                      </td>
+                    </tr>
+                  ) : (
+                    russianMatrixRows.map((row) => (
+                      <tr key={row.operatorCode}>
+                        <td
+                          className="gtl-sticky-col"
+                          style={{ left: 0, minWidth: '210px', width: '210px', textAlign: 'left', whiteSpace: 'nowrap', fontWeight: 700 }}
+                        >
+                          <div>{row.operador}</div>
+                          {hoursTL === 'Todos' && (
+                            <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>
+                              {row.teamLeader}
+                            </div>
+                          )}
+                        </td>
+                        <td
+                          className="gtl-sticky-col"
+                          style={{ left: '210px', minWidth: '130px', width: '130px', textAlign: 'center', fontFamily: 'monospace', fontSize: '12px' }}
+                        >
+                          {row.operatorCode}
+                        </td>
+                        <td
+                          className="gtl-sticky-col"
+                          style={{ left: '340px', minWidth: '78px', width: '78px', textAlign: 'center', fontFamily: 'monospace', fontWeight: 800, color: 'var(--accent-Warm)' }}
+                        >
+                          {row.totalHHMM}
+                        </td>
+                        <td
+                          className="gtl-sticky-col gtl-sticky-edge"
+                          style={{ left: '418px', minWidth: '58px', width: '58px', textAlign: 'center', fontWeight: 700 }}
+                        >
+                          {row.daysCount}
+                        </td>
+                        {DAYS_01_31.map((d) => {
+                          const val = row.days[d] || '';
+                          const mins = parseTimeToMinutes(val);
+                          const isFull = mins >= 480;
+                          const isShort = mins > 0 && mins < 480;
+                          return (
+                            <td
+                              key={d}
+                              style={{
+                                textAlign: 'center',
+                                padding: '6px 4px',
+                                fontFamily: 'monospace',
+                                fontSize: '12px',
+                                fontWeight: val ? 700 : 400,
+                                background: isFull
+                                  ? 'var(--badge-green-bg)'
+                                  : isShort
+                                  ? 'var(--badge-amber-bg)'
+                                  : undefined,
+                                color: isFull
+                                  ? 'var(--badge-green-text)'
+                                  : isShort
+                                  ? 'var(--badge-amber-text)'
+                                  : 'var(--text-muted)',
+                              }}
+                            >
+                              {val || '-'}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* PESTAÑA 2: HISTORIAL / RESGUARDO MENSUAL (ADMIN / TL) */}
+      {activeTab === 'historial' && (
+        <>
+          <div className="gtl-card">
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '12px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <select
+                  className="gtl-select"
+                  style={{ width: 'auto', minWidth: '220px', fontWeight: 700 }}
+                  value={selectedSnapshotMonth}
+                  onChange={(e) => {
+                    setSelectedSnapshotMonth(e.target.value);
+                    setInspectedOpCode(null);
+                  }}
+                >
+                  <option value="live">Mes Actual (En vivo - Excel)</option>
+                  {archivedMonths.map((m) => (
+                    <option key={m} value={m}>
+                      {m} (Respaldado)
+                    </option>
+                  ))}
+                </select>
+
+                {!inspectedOpCode && (
+                  <>
+                    <select
+                      className="gtl-select"
+                      style={{ width: 'auto', minWidth: '185px' }}
+                      value={histTL}
+                      onChange={(e) => setHistTL(e.target.value)}
+                    >
+                      <option value="Todos">Todos los Team Leaders</option>
+                      {teamLeadersList.map((tl) => (
+                        <option key={tl} value={tl}>
+                          {tl}
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="gtl-input-icon-wrap" style={{ minWidth: '210px' }}>
+                      <Search size={14} className="gtl-input-icon" />
+                      <input
+                        type="text"
+                        className="gtl-input gtl-input-with-icon"
+                        placeholder="Buscar asesor o PEROP1AM..."
+                        value={histSearch}
+                        onChange={(e) => setHistSearch(e.target.value)}
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {/* Botón de Resguardo en Supabase */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <input
+                  type="month"
+                  className="gtl-input"
+                  style={{ width: 'auto', fontWeight: 700 }}
+                  value={backupPeriod}
+                  onChange={(e) => setBackupPeriod(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="gtl-btn-primary"
+                  disabled={backingUp || planillaSheetData.length === 0}
+                  onClick={handleBackupMonth}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Save size={15} />
+                  <span>{backingUp ? 'Respaldando...' : '💾 Respaldar Mes en Supabase'}</span>
+                </button>
+              </div>
+            </div>
+
+            {backupNotice.text && (
+              <div
+                style={{
+                  marginTop: '12px',
+                  padding: '10px 14px',
+                  borderRadius: '8px',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  background:
+                    backupNotice.type === 'error'
+                      ? 'var(--badge-red-bg)'
+                      : 'var(--badge-green-bg)',
+                  color:
+                    backupNotice.type === 'error'
+                      ? 'var(--badge-red-text)'
+                      : 'var(--badge-green-text)',
+                }}
+              >
+                {backupNotice.type === 'error' ? (
+                  <ShieldAlert size={16} />
+                ) : (
+                  <CheckCircle2 size={16} />
+                )}
+                <span>{backupNotice.text}</span>
+              </div>
+            )}
+          </div>
+
+          {inspectedOpCode ? (
+            renderIndividualPlanilla(individualRecord, true)
+          ) : (
+            <div className="gtl-card">
+              <div className="gtl-table-scroll-20">
+                <table className="gtl-table gtl-ventas-mes-table">
+                  <thead>
+                    <tr>
+                      <th
+                        className="gtl-sticky-col"
+                        style={{ left: 0, minWidth: '210px', width: '210px', textAlign: 'left', zIndex: 8 }}
+                      >
+                        Asesor
+                      </th>
+                      <th
+                        className="gtl-sticky-col"
+                        style={{ left: '210px', minWidth: '130px', width: '130px', textAlign: 'center', zIndex: 8 }}
+                      >
+                        PEROP1AM
+                      </th>
+                      <th
+                        className="gtl-sticky-col"
+                        style={{ left: '340px', minWidth: '78px', width: '78px', textAlign: 'center', zIndex: 8 }}
+                      >
+                        Horas
+                      </th>
+                      <th
+                        className="gtl-sticky-col gtl-sticky-edge"
+                        style={{ left: '418px', minWidth: '68px', width: '68px', textAlign: 'center', zIndex: 8 }}
+                      >
+                        Faltas
+                      </th>
+                      {DAYS_01_31.map((d) => (
+                        <th key={d} style={{ textAlign: 'center', minWidth: '46px', padding: '8px 4px' }}>
+                          {d}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {loadingSnapshot ? (
+                      <tr>
+                        <td colSpan={35} style={{ textAlign: 'center', padding: '26px', color: 'var(--text-secondary)' }}>
+                          Cargando respaldo mensual...
+                        </td>
+                      </tr>
+                    ) : filteredHistoryRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={35} style={{ textAlign: 'center', padding: '26px', color: 'var(--text-secondary)' }}>
+                          No hay datos de planilla disponibles para este período.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredHistoryRows.map((row) => (
+                        <tr
+                          key={row.operatorCode || row.asesor}
+                          className="clickable-row"
+                          onClick={() => setInspectedOpCode(row.operatorCode)}
+                          title={`Ver detalle de ${row.asesor}`}
+                        >
+                          <td
+                            className="gtl-sticky-col"
+                            style={{ left: 0, minWidth: '210px', width: '210px', textAlign: 'left', whiteSpace: 'nowrap', fontWeight: 700 }}
+                          >
+                            <div style={{ textDecoration: 'underline', textDecorationColor: 'var(--accent-Warm)', textUnderlineOffset: '3px' }}>
+                              {row.asesor}
+                            </div>
+                            {histTL === 'Todos' && (
+                              <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>
+                                {row.teamLeader}
+                              </div>
+                            )}
+                          </td>
+                          <td
+                            className="gtl-sticky-col"
+                            style={{ left: '210px', minWidth: '130px', width: '130px', textAlign: 'center', fontFamily: 'monospace', fontSize: '12px' }}
+                          >
+                            {row.operatorCode}
+                          </td>
+                          <td
+                            className="gtl-sticky-col"
+                            style={{ left: '340px', minWidth: '78px', width: '78px', textAlign: 'center', fontWeight: 800, color: 'var(--accent-Warm)' }}
+                          >
+                            {row.summary.totalHours}h
+                          </td>
+                          <td
+                            className="gtl-sticky-col gtl-sticky-edge"
+                            style={{ left: '418px', minWidth: '68px', width: '68px', textAlign: 'center' }}
+                          >
+                            <span className={`gtl-badge ${row.summary.absences > 0 ? 'gtl-badge-red' : 'gtl-badge-green'}`}>
+                              {row.summary.absences}
+                            </span>
+                          </td>
+                          {DAYS_01_31.map((d) => {
+                            const val = row.days?.[d] || '';
+                            const st = getDayCellBadgeStyle(val);
+                            return (
+                              <td
+                                key={d}
+                                style={{
+                                  textAlign: 'center',
+                                  padding: '8px 4px',
+                                  fontWeight: 700,
+                                  fontSize: '12px',
+                                  background: st.bg,
+                                  color: st.color,
+                                }}
+                              >
+                                {val}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </>
       )}
     </>
   );

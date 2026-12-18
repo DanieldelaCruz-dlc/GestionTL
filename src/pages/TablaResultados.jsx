@@ -13,6 +13,7 @@ import {
   Crown,
   ArrowUp,
   ArrowDown,
+  X,
 } from 'lucide-react';
 import { getFlag } from './Operators';
 import OperatorOrdersView from '../components/OperatorOrdersView';
@@ -60,11 +61,20 @@ function hasRecordedTime(timeVal) {
 }
 
 function getTodayIsoDate() {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Lima',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  } catch {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
 }
 
 export default function TablaResultados({
@@ -92,6 +102,11 @@ export default function TablaResultados({
   const [adjustmentsMap, setAdjustmentsMap] = useState({});
   const [draftMinutesMap, setDraftMinutesMap] = useState({});
   const [savingCode, setSavingCode] = useState('');
+  const [showBulkTimeModal, setShowBulkTimeModal] = useState(false);
+  const [bulkMinutes, setBulkMinutes] = useState('15');
+  const [bulkReason, setBulkReason] = useState('Falla técnica');
+  const [savingBulk, setSavingBulk] = useState(false);
+  const [bulkNotice, setBulkNotice] = useState({ type: '', text: '' });
   const canEditTime = userRole === 'admin' || userRole === 'tl';
   const canInspectOrders = String(userRole || '').toLowerCase() !== 'operador';
 
@@ -110,6 +125,71 @@ export default function TablaResultados({
 
     if (parsed !== row.extraMinutes) {
       handleAdjustmentChange(row.codeUpper, parsed, row.extraReason);
+    }
+  };
+
+  const handleBulkAddTime = async (e) => {
+    e.preventDefault();
+    if (!canEditTime || !supabase || sortedRows.length === 0) return;
+
+    const addMinutes = parseInt(bulkMinutes, 10);
+    if (isNaN(addMinutes) || addMinutes < 1 || addMinutes > 240) return;
+
+    const todayIso = getTodayIsoDate();
+    const reason = bulkReason || 'Falla técnica';
+    const dedupMap = new Map();
+
+    sortedRows.forEach((op) => {
+      const code = op.codeUpper;
+      if (!code || dedupMap.has(code)) return;
+      const prevMin = Number(op.extraMinutes) || 0;
+      dedupMap.set(code, {
+        operator_code: code,
+        work_date: todayIso,
+        extra_minutes: prevMin + addMinutes,
+        reason,
+      });
+    });
+
+    const batchPayload = Array.from(dedupMap.values());
+    if (batchPayload.length === 0) return;
+
+    setSavingBulk(true);
+    setBulkNotice({ type: '', text: '' });
+
+    try {
+      const { error } = await supabase
+        .from('operator_time_adjustments')
+        .upsert(batchPayload, { onConflict: 'operator_code,work_date' });
+      if (error) throw error;
+
+      setAdjustmentsMap((prev) => {
+        const next = { ...prev };
+        batchPayload.forEach((item) => {
+          next[item.operator_code] = {
+            extra_minutes: item.extra_minutes,
+            reason: item.reason,
+          };
+        });
+        return next;
+      });
+
+      setShowBulkTimeModal(false);
+      setBulkNotice({
+        type: 'success',
+        text: `Se sumaron +${addMinutes}m a ${batchPayload.length} operadores.`,
+      });
+      setTimeout(() => {
+        setBulkNotice({ type: '', text: '' });
+      }, 5000);
+    } catch (err) {
+      console.error('Error en Tiempo Adicional Masivo:', err);
+      setBulkNotice({
+        type: 'error',
+        text: err?.message || 'No se pudo guardar el tiempo adicional masivo.',
+      });
+    } finally {
+      setSavingBulk(false);
     }
   };
 
@@ -615,8 +695,58 @@ export default function TablaResultados({
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
             </div>
+
+            {canEditTime && sortedRows.length > 0 && (
+              <button
+                type="button"
+                className="gtl-btn-secondary"
+                onClick={() => {
+                  setBulkMinutes('15');
+                  setBulkReason('Falla técnica');
+                  setShowBulkTimeModal(true);
+                }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '8px 12px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                }}
+                title="Sumar minutos adicionales a todos los operadores visibles"
+              >
+                <Clock size={14} color="var(--accent-Warm)" />
+                <span>+ Tiempo al Grupo</span>
+              </button>
+            )}
           </div>
         </div>
+
+        {bulkNotice.text && (
+          <div
+            style={{
+              marginBottom: '12px',
+              padding: '10px 14px',
+              borderRadius: '8px',
+              fontSize: '13px',
+              fontWeight: 700,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              background:
+                bulkNotice.type === 'error'
+                  ? 'var(--badge-red-bg)'
+                  : 'var(--badge-green-bg)',
+              color:
+                bulkNotice.type === 'error'
+                  ? 'var(--badge-red-text)'
+                  : 'var(--badge-green-text)',
+            }}
+          >
+            <CheckCircle2 size={16} />
+            <span>{bulkNotice.text}</span>
+          </div>
+        )}
 
         {sortedRows.length === 0 ? (
           <div
@@ -1283,6 +1413,163 @@ export default function TablaResultados({
       </>
         )}
       </div>
+
+      {/* MODAL TIEMPO ADICIONAL MASIVO (SOLO ADMIN / TL) */}
+      {showBulkTimeModal && canEditTime && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1300,
+            background: 'rgba(2, 6, 23, 0.72)',
+            backdropFilter: 'blur(8px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+          }}
+          onClick={() => setShowBulkTimeModal(false)}
+        >
+          <div
+            className="gtl-card"
+            style={{
+              width: '100%',
+              maxWidth: '440px',
+              marginBottom: 0,
+              borderColor: 'var(--accent-Warm)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: '14px',
+              }}
+            >
+              <strong
+                style={{
+                  fontSize: '15px',
+                  textTransform: 'uppercase',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                }}
+              >
+                <Clock size={17} color="var(--accent-Warm)" />
+                <span>Tiempo Masivo al Grupo</span>
+              </strong>
+              <button
+                type="button"
+                className="gtl-btn-secondary"
+                onClick={() => setShowBulkTimeModal(false)}
+                style={{ padding: '6px 8px' }}
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: '10px',
+                background: 'rgba(6, 182, 212, 0.1)',
+                border: '1px solid rgba(6, 182, 212, 0.28)',
+                fontSize: '13px',
+                marginBottom: '16px',
+                lineHeight: 1.45,
+              }}
+            >
+              <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+                Se sumará a los {sortedRows.length} operadores visibles en vista
+              </div>
+              <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                TL: <strong>{selectedTL === 'Todos' ? 'Todos los Team Leaders' : selectedTL}</strong> • Campaña:{' '}
+                <strong>{selectedCampaign === 'Todas' ? 'Todas las campañas' : selectedCampaign}</strong>
+              </div>
+            </div>
+
+            <form onSubmit={handleBulkAddTime} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div>
+                <label
+                  style={{
+                    display: 'block',
+                    fontSize: '11px',
+                    fontWeight: 800,
+                    color: 'var(--text-secondary)',
+                    marginBottom: '5px',
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  Minutos a sumar *
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="240"
+                  step="1"
+                  required
+                  className="gtl-input"
+                  placeholder="Ej. 15"
+                  value={bulkMinutes}
+                  onChange={(e) => setBulkMinutes(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <label
+                  style={{
+                    display: 'block',
+                    fontSize: '11px',
+                    fontWeight: 800,
+                    color: 'var(--text-secondary)',
+                    marginBottom: '5px',
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  Motivo
+                </label>
+                <select
+                  className="gtl-select"
+                  value={bulkReason}
+                  onChange={(e) => setBulkReason(e.target.value)}
+                >
+                  {REASON_OPTIONS.map((reason) => (
+                    <option key={reason} value={reason}>
+                      {reason}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
+                <button
+                  type="button"
+                  className="gtl-btn-secondary"
+                  onClick={() => setShowBulkTimeModal(false)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="gtl-btn-primary"
+                  disabled={
+                    savingBulk ||
+                    !bulkMinutes ||
+                    Number(bulkMinutes) < 1 ||
+                    Number(bulkMinutes) > 240
+                  }
+                >
+                  {savingBulk
+                    ? 'Guardando...'
+                    : `Sumar +${parseInt(bulkMinutes, 10) || 0}m a ${sortedRows.length} ops`}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </>
   );
 }

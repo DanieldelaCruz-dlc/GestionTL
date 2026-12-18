@@ -16,10 +16,8 @@ import { getFlag } from './Operators';
 import { supabase } from '../utils/supabaseClient';
 import OrderIdButton from '../components/OrderIdButton';
 import ResponsiveErrorCards from '../components/ResponsiveErrorCards';
+import MiPlanillaMensual from '../components/MiPlanillaMensual';
 import { parseErrorDate } from '../utils/dateUtils';
-
-const DAYS_ARRAY = Array.from({ length: 31 }, (_, i) => i + 1);
-const EIGHT_HOURS_SECONDS = 8 * 3600;
 
 const AVATAR_COLORS = [
   { name: 'Cyan', hex: '#06B6D4' },
@@ -115,15 +113,13 @@ export default function PerfilOperador({
   resultsTableData = [],
   fallosRecords = [],
   monthlyBi4Summary = [],
+  planillaSheetData = [],
   userAvatar = { type: 'color', color: '#06B6D4', imageData: '' },
   saveUserPreferences,
 }) {
   const [selectedMonth, setSelectedMonth] = useState(() => new Date().getMonth() + 1);
   const [selectedYear, setSelectedYear] = useState(() => new Date().getFullYear());
-  const [activeSubView, setActiveSubView] = useState('resumen'); // 'resumen' | 'errores' | 'horas'
-  const [hoursData, setHoursData] = useState([]);
-  const [hoursLoading, setHoursLoading] = useState(false);
-  const [hoursError, setHoursError] = useState('');
+  const [activeSubView, setActiveSubView] = useState('resumen'); // 'resumen' | 'errores' | 'planilla'
   const [monthlyBi4Row, setMonthlyBi4Row] = useState(null);
   const [showAvatarModal, setShowAvatarModal] = useState(false);
   const [avatarHover, setAvatarHover] = useState(false);
@@ -380,88 +376,6 @@ export default function PerfilOperador({
     const total = gestion + tipificacion + verificacion;
     return { gestion, tipificacion, verificacion, total };
   }, [operatorMonthFallos]);
-
-  // Consultar horas conectadas privadas desde Supabase (public.operator_hours)
-  useEffect(() => {
-    if (!supabase || !activeOperatorCode) {
-      setHoursData([]);
-      return;
-    }
-
-    let mounted = true;
-    const mm = String(selectedMonth).padStart(2, '0');
-    const lastDay = new Date(selectedYear, selectedMonth, 0).getDate();
-    const startDate = `${selectedYear}-${mm}-01`;
-    const endDate = `${selectedYear}-${mm}-${String(lastDay).padStart(2, '0')}`;
-
-    setHoursLoading(true);
-    setHoursError('');
-
-    supabase
-      .from('operator_hours')
-      .select('work_date, total_time')
-      .eq('operator_code', String(activeOperatorCode).toUpperCase())
-      .gte('work_date', startDate)
-      .lte('work_date', endDate)
-      .order('work_date', { ascending: true })
-      .then(({ data, error }) => {
-        if (!mounted) return;
-        if (error) {
-          console.error('Error cargando operator_hours:', error);
-          setHoursError(error.message || 'No se pudieron cargar las horas conectadas.');
-          setHoursData([]);
-        } else {
-          setHoursData(data || []);
-        }
-        setHoursLoading(false);
-      });
-
-    return () => {
-      mounted = false;
-    };
-  }, [activeOperatorCode, selectedMonth, selectedYear]);
-
-  const hoursSummary = useMemo(() => {
-    let totalSecs = 0;
-    let workedDays = 0;
-    let deficientDays = 0;
-    const dayMap = {};
-
-    hoursData.forEach((h) => {
-      const secs = parseTimeToSeconds(h.total_time);
-      const dayParts = String(h.work_date || '').split('-');
-      const dayNum = dayParts.length === 3 ? parseInt(dayParts[2], 10) : 0;
-      if (secs > 0) {
-        totalSecs += secs;
-        workedDays += 1;
-        if (secs < EIGHT_HOURS_SECONDS) {
-          deficientDays += 1;
-        }
-      }
-      if (dayNum >= 1 && dayNum <= 31) {
-        dayMap[dayNum] = {
-          totalTime: h.total_time || '00:00:00',
-          hhmm: formatSecondsToHHMM(secs),
-          secs,
-          isCompliant: secs >= EIGHT_HOURS_SECONDS,
-          missingHMS:
-            secs > 0 && secs < EIGHT_HOURS_SECONDS
-              ? formatSecondsToHMS(EIGHT_HOURS_SECONDS - secs)
-              : '',
-        };
-      }
-    });
-
-    const avgSecs = workedDays > 0 ? totalSecs / workedDays : 0;
-
-    return {
-      dayMap,
-      workedDays,
-      deficientDays,
-      totalHHMM: formatSecondsToHHMM(totalSecs),
-      avgHHMM: formatSecondsToHHMM(avgSecs),
-    };
-  }, [hoursData]);
 
   const monthLabel =
     MONTHS.find((m) => m.value === Number(selectedMonth))?.label || 'MES';
@@ -808,7 +722,7 @@ export default function PerfilOperador({
             {[
               { id: 'resumen', label: 'Resumen Mensual', icon: BarChart3 },
               { id: 'errores', label: `Mis Errores (${operatorMonthFallos.length})`, icon: ShieldAlert },
-              { id: 'horas', label: 'Horas Conectadas', icon: CalendarClock },
+              { id: 'planilla', label: '📅 Planilla', icon: CalendarClock },
             ].map((tab) => {
               const Icon = tab.icon;
               return (
@@ -1064,194 +978,12 @@ export default function PerfilOperador({
           </>
         )}
 
-        {/* SUBVISTA 3: HORAS CONECTADAS (PLANILLA 1..31 + REGLA ESTRICTA 8H) */}
-        {activeSubView === 'horas' && (
-          <div>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: '10px',
-                marginBottom: '14px',
-              }}
-            >
-              <strong style={{ fontSize: '14px', textTransform: 'uppercase' }}>
-                Planilla de Horas Conectadas — {monthLabel} {selectedYear}
-              </strong>
-            </div>
-
-            <div className="gtl-kpi-grid" style={{ marginBottom: '16px' }}>
-              <div className="gtl-kpi-card">
-                <div className="gtl-kpi-label">Días Trabajados ({monthLabel})</div>
-                <div className="gtl-kpi-value" style={{ color: 'var(--accent-Warm)' }}>
-                  {hoursSummary.workedDays}
-                </div>
-                <div className="gtl-kpi-sub">Jornadas registradas en el mes</div>
-              </div>
-              <div className="gtl-kpi-card">
-                <div className="gtl-kpi-label">Total Horas del Mes</div>
-                <div className="gtl-kpi-value" style={{ fontFamily: 'monospace', color: 'var(--badge-green-text)' }}>
-                  {hoursSummary.totalHHMM}
-                </div>
-                <div className="gtl-kpi-sub">Tiempo total conectado (hh:mm)</div>
-              </div>
-              <div className="gtl-kpi-card">
-                <div className="gtl-kpi-label">Promedio Diario</div>
-                <div className="gtl-kpi-value" style={{ fontFamily: 'monospace' }}>
-                  {hoursSummary.avgHHMM}
-                </div>
-                <div className="gtl-kpi-sub">Jornada mínima estricta: 08:00</div>
-              </div>
-              <div className="gtl-kpi-card">
-                <div className="gtl-kpi-label">Días Deficientes (&lt; 8h)</div>
-                <div
-                  className="gtl-kpi-value"
-                  style={{
-                    color:
-                      hoursSummary.deficientDays > 0
-                        ? 'var(--badge-red-text)'
-                        : 'var(--badge-green-text)',
-                  }}
-                >
-                  {hoursSummary.deficientDays}
-                </div>
-                <div className="gtl-kpi-sub">
-                  {hoursSummary.deficientDays === 0 ? 'Sin déficits este mes' : 'Días por debajo de 08:00'}
-                </div>
-              </div>
-            </div>
-
-            {hoursError && (
-              <div
-                style={{
-                  marginBottom: '12px',
-                  padding: '10px 14px',
-                  borderRadius: '8px',
-                  background: 'var(--badge-red-bg)',
-                  color: 'var(--badge-red-text)',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                }}
-              >
-                {hoursError}
-              </div>
-            )}
-
-            <div className="gtl-table-scroll-20">
-              <table className="gtl-table gtl-ventas-mes-table">
-                <thead>
-                  <tr>
-                    <th
-                      className="gtl-sticky-col"
-                      style={{ left: 0, minWidth: '220px', width: '220px', textAlign: 'left', zIndex: 8 }}
-                    >
-                      Operador
-                    </th>
-                    <th
-                      className="gtl-sticky-col"
-                      style={{ left: '220px', minWidth: '115px', width: '115px', textAlign: 'center', zIndex: 8 }}
-                    >
-                      Total Mes
-                    </th>
-                    <th
-                      className="gtl-sticky-col gtl-sticky-edge"
-                      style={{ left: '335px', minWidth: '130px', width: '130px', textAlign: 'center', zIndex: 8 }}
-                    >
-                      Días Deficientes
-                    </th>
-                    {DAYS_ARRAY.map((d) => (
-                      <th key={d} style={{ textAlign: 'center', minWidth: '82px', padding: '10px 6px' }}>
-                        {d}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {hoursLoading ? (
-                    <tr>
-                      <td colSpan={34} style={{ textAlign: 'center', padding: '24px', color: 'var(--text-secondary)' }}>
-                        Cargando planilla de horas desde Supabase...
-                      </td>
-                    </tr>
-                  ) : (
-                    <tr>
-                      <td
-                        className="gtl-sticky-col"
-                        style={{ left: 0, minWidth: '220px', width: '220px', textAlign: 'left', fontWeight: 700, whiteSpace: 'nowrap' }}
-                      >
-                        <div>{operatorInfo.operador}</div>
-                        <div style={{ fontSize: '11px', fontFamily: 'monospace', color: 'var(--text-muted)' }}>
-                          {operatorInfo.usuario}
-                        </div>
-                      </td>
-                      <td
-                        className="gtl-sticky-col"
-                        style={{
-                          left: '220px',
-                          minWidth: '115px',
-                          width: '115px',
-                          textAlign: 'center',
-                          fontFamily: 'monospace',
-                          fontWeight: 800,
-                          color: 'var(--accent-Warm)',
-                        }}
-                      >
-                        {hoursSummary.totalHHMM}
-                      </td>
-                      <td
-                        className="gtl-sticky-col gtl-sticky-edge"
-                        style={{ left: '335px', minWidth: '130px', width: '130px', textAlign: 'center' }}
-                      >
-                        <span
-                          className={`gtl-badge ${
-                            hoursSummary.deficientDays > 0 ? 'gtl-badge-red' : 'gtl-badge-green'
-                          }`}
-                        >
-                          {hoursSummary.deficientDays}
-                        </span>
-                      </td>
-                      {DAYS_ARRAY.map((d) => {
-                        const cell = hoursSummary.dayMap[d];
-                        if (!cell || cell.secs === 0) {
-                          return (
-                            <td key={d} style={{ textAlign: 'center', padding: '10px 6px' }} />
-                          );
-                        }
-                        return (
-                          <td
-                            key={d}
-                            title={
-                              cell.isCompliant
-                                ? `Día ${d}: Jornada completa (${cell.totalTime})`
-                                : `Tiempo deficiente: faltaron ${cell.missingHMS} para 08:00:00`
-                            }
-                            style={{
-                              textAlign: 'center',
-                              padding: '10px 6px',
-                              fontFamily: 'monospace',
-                              fontSize: '12px',
-                              fontWeight: 700,
-                              whiteSpace: 'nowrap',
-                              background: cell.isCompliant
-                                ? 'var(--badge-green-bg)'
-                                : 'var(--badge-red-bg)',
-                              color: cell.isCompliant
-                                ? 'var(--badge-green-text)'
-                                : 'var(--badge-red-text)',
-                            }}
-                          >
-                            {cell.hhmm}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+        {/* SUBVISTA 3: PLANILLA MENSUAL (SOLO SU PROPIO PEROP1AM) */}
+        {activeSubView === 'planilla' && (
+          <MiPlanillaMensual
+            operatorCode={userRole === 'operador' ? currentOperatorCode : activeOperatorCode}
+            planillaSheetData={planillaSheetData}
+          />
         )}
       </div>
 

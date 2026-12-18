@@ -117,6 +117,7 @@ export async function fetchGoogleSheetRawMatrix(urlOrId, sheetName = '') {
   if (sheetName && sheetName.trim() !== '') {
     exportUrl += `&sheet=${encodeURIComponent(sheetName.trim())}`;
   }
+  exportUrl += `&_t=${Date.now()}`;
 
   const response = await fetch(exportUrl, { cache: 'no-store' });
   if (!response.ok) {
@@ -135,7 +136,7 @@ export async function fetchGoogleSheetRawMatrix(urlOrId, sheetName = '') {
   const workbook = XLSX.read(csvText, { type: 'string', raw: true });
   const firstSheetName = workbook.SheetNames[0];
   const worksheet = workbook.Sheets[firstSheetName];
-  return XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+  return XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '', raw: false });
 }
 
 const BI_OP_CODE_REGEX = /(PEROP|CO-OPERATOR|PERHR)[A-Z0-9-]*-\d+/i;
@@ -478,4 +479,108 @@ export function parseParametrosAuditoriaMatrix(rawRows) {
   }
 
   return list;
+}
+
+// 9. Parsear pestaña Planilla (TEAM LEADER, ASESORES, PEROP1AM, DESCANSO, HORARIO, EMPRESA, días 01..31)
+export function parsePlanillaSheetMatrix(rawRows) {
+  if (!Array.isArray(rawRows) || rawRows.length === 0) return [];
+
+  // Buscar la fila de encabezados que contenga PEROP1AM o ASESORES
+  let headerIdx = -1;
+  for (let r = 0; r < Math.min(rawRows.length, 10); r++) {
+    const row = rawRows[r] || [];
+    const upperCells = row.map((c) => String(c || '').trim().toUpperCase());
+    if (
+      upperCells.some((c) => c === 'PEROP1AM' || c === 'CODIGO' || c === 'CÓDIGO') ||
+      (upperCells.some((c) => c.includes('ASESOR')) && upperCells.some((c) => c === '01' || c === '1'))
+    ) {
+      headerIdx = r;
+      break;
+    }
+  }
+  if (headerIdx === -1) headerIdx = 0;
+
+  const headers = (rawRows[headerIdx] || []).map((c) =>
+    String(c || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toUpperCase()
+  );
+
+  const findCol = (candidates) =>
+    headers.findIndex((h) => candidates.some((cand) => h === cand || h.includes(cand)));
+
+  const tlCol = findCol(['TEAM LEADER', 'TEAMLEADER', 'TL']);
+  const asesorCol = findCol(['ASESORES', 'ASESOR', 'OPERADOR']);
+
+  // Evitar que una columna duplicada de solo dígitos (ej. col F "PEROP1AM") sobrescriba la columna C ("PEROP1AM-42215")
+  const candidateCodeCols = [];
+  headers.forEach((h, idx) => {
+    if (['PEROP1AM', 'CODIGO', 'USUARIO', 'OPERATOR'].some((cand) => h === cand || h.includes(cand))) {
+      candidateCodeCols.push(idx);
+    }
+  });
+  let codeCol = candidateCodeCols[0] ?? -1;
+  if (candidateCodeCols.length > 1) {
+    const prefixedCol = candidateCodeCols.find((colIdx) => {
+      for (let r = headerIdx + 1; r < Math.min(rawRows.length, headerIdx + 20); r++) {
+        const cell = String((rawRows[r] || [])[colIdx] || '').trim().toUpperCase();
+        if (/^(PEROP1AM|CO-OPERATOR|VE-OPERATOR|PERHR1AM)[A-Z0-9-]*-\d+/.test(cell)) {
+          return true;
+        }
+      }
+      return false;
+    });
+    if (prefixedCol !== undefined) codeCol = prefixedCol;
+  }
+
+  const descansoCol = findCol(['DESCANSO', 'DAY OFF']);
+  const horarioCol = findCol(['HORARIO', 'TURNO']);
+  const empresaCol = findCol(['EMPRESA', 'CAMPANA']);
+
+  // Mapear columnas de días 01..31 (solo la primera aparición; evita sobrescritura con columnas resumen 5..9)
+  const dayCols = {};
+  headers.forEach((h, idx) => {
+    const clean = h.replace(/^D[IÍ]A\s*/i, '').trim();
+    if (/^\d{1,2}$/.test(clean)) {
+      const n = parseInt(clean, 10);
+      if (n >= 1 && n <= 31) {
+        const key = String(n).padStart(2, '0');
+        if (dayCols[key] === undefined) {
+          dayCols[key] = idx;
+        }
+      }
+    }
+  });
+
+  const rows = [];
+  for (let r = headerIdx + 1; r < rawRows.length; r++) {
+    const row = rawRows[r] || [];
+    const rawCode = codeCol >= 0 ? row[codeCol] : '';
+    const operatorCode = cleanFallosUser(rawCode);
+    const asesor = asesorCol >= 0 ? String(row[asesorCol] || '').replace(/\s+/g, ' ').trim() : '';
+
+    if (!operatorCode && !asesor) continue;
+    if (operatorCode === 'PEROP1AM' || asesor.toUpperCase() === 'ASESORES') continue;
+
+    const days = {};
+    for (let d = 1; d <= 31; d++) {
+      const key = String(d).padStart(2, '0');
+      const colIdx = dayCols[key];
+      days[key] = colIdx !== undefined ? String(row[colIdx] ?? '').trim() : '';
+    }
+
+    rows.push({
+      teamLeader: tlCol >= 0 ? String(row[tlCol] || '').replace(/\s+/g, ' ').trim() : '',
+      asesor: asesor || operatorCode,
+      operatorCode: operatorCode || '',
+      descanso: descansoCol >= 0 ? String(row[descansoCol] || '').trim().toUpperCase() : '',
+      horario: horarioCol >= 0 ? String(row[horarioCol] || '').trim() : '',
+      empresa: empresaCol >= 0 ? String(row[empresaCol] || '').trim() : '',
+      days,
+    });
+  }
+
+  return rows;
 }
