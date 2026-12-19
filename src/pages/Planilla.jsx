@@ -18,6 +18,8 @@ import {
   Check,
   ClipboardPaste,
   Database,
+  Globe,
+  X,
 } from 'lucide-react';
 import { supabase } from '../utils/supabaseClient';
 import { readExcelRawMatrix } from '../utils/readExcel';
@@ -44,8 +46,6 @@ const PLANILLA_STATUS_OPTIONS = [
   'Fe',
   'S',
 ];
-
-const FIXED_HOURS_OPTIONS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
 const VALID_CAMPAIGNS = [
   'PERU',
@@ -233,8 +233,38 @@ function summarizeDays(daysObj = {}) {
   return { workedDays, totalHours, offDays, absences, permits };
 }
 
+const GROUP_TIME_REASONS = [
+  'Falla técnica',
+  'Feedback',
+  'Reunión',
+  'Capacitación',
+  'Otro',
+];
+
+function extractOperatorDigits(code) {
+  const str = String(code || '').trim();
+  const match = str.match(/(\d+)$/);
+  return match ? match[1] : '';
+}
+
+function buildDirectSubmitUrl(row, workDate) {
+  const digitsOnly = extractOperatorDigits(row.operatorCode);
+  const params = new URLSearchParams({
+    usp: 'pp_url',
+    'entry.808678484': String(row.teamLeader || '').trim(),
+    'entry.582539325': digitsOnly,
+    'entry.1197529582': String(workDate || '').trim(),
+    'entry.1373616438': String(row.campaign || '').trim().toUpperCase(),
+    'entry.1850882939': String(row.hoursSent || '').trim(),
+    'entry.2092518052': String(row.heHours ?? '0').trim(),
+    'entry.1564270574': String(row.horario || '').trim(),
+    'entry.1988132588': String(row.observation || '').trim(),
+  });
+  return `${GOOGLE_FORM_BASE}/formResponse?${params.toString()}`;
+}
+
 function buildPrefilledFormUrl(row, workDate) {
-  const digitsOnly = String(row.operatorCode || '').replace(/[^\d]/g, '');
+  const digitsOnly = extractOperatorDigits(row.operatorCode);
   const params = new URLSearchParams({
     usp: 'pp_url',
     'entry.808678484': row.teamLeader || '',
@@ -462,7 +492,13 @@ export default function Planilla({
   const [sendingProgress, setSendingProgress] = useState('');
   const [sendingRowCode, setSendingRowCode] = useState('');
   const [dailyNotice, setDailyNotice] = useState({ type: '', text: '' });
+  const [sortConfig, setSortConfig] = useState({ key: 'operador', direction: 'asc' });
+  const [groupCampaign, setGroupCampaign] = useState('PERU');
+  const [showGroupTimeModal, setShowGroupTimeModal] = useState(false);
+  const [groupTimeMinutes, setGroupTimeMinutes] = useState('15');
+  const [groupTimeReason, setGroupTimeReason] = useState('Falla técnica');
   const userChangedTLRef = useRef(false);
+  const batchSubmitRef = useRef(null);
 
   useEffect(() => {
     if (userRole === 'tl' && !userChangedTLRef.current && defaultTeamLeader) {
@@ -567,7 +603,7 @@ export default function Planilla({
     const q = dailySearch.trim().toLowerCase();
     const tlTarget = normalizeText(selectedTL);
 
-    return operatorDirectoryList
+    const rows = operatorDirectoryList
       .filter((op) => {
         if (selectedTL !== 'Todos' && normalizeText(op.teamLeader) !== tlTarget) {
           return false;
@@ -628,7 +664,7 @@ export default function Planilla({
         const { suggestedHours, suggestedObs } = computePlanillaSuggestion({
           hrMinutes: effectiveHrMin,
           additionalMinutes: numericAdditional,
-          additionalReason: adj.reason,
+          additionalReason: edit.additionalReason || adj.reason,
           descanso: rawDescanso,
           workDate,
         });
@@ -656,15 +692,48 @@ export default function Planilla({
           descanso: rawDescanso,
           horario: rawHorario,
           hrText,
+          hrMinutes: effectiveHrMin,
           additionalMinutes: numericAdditional,
           additionalMinutesInput,
-          additionalReason: adj.reason,
+          additionalReason: edit.additionalReason || adj.reason,
           hoursSent,
           heHours,
           observation,
           isSent,
         };
       });
+
+    const dir = sortConfig.direction === 'asc' ? 1 : -1;
+    rows.sort((a, b) => {
+      switch (sortConfig.key) {
+        case 'campaign':
+          return String(a.campaign || '').localeCompare(String(b.campaign || '')) * dir;
+        case 'hr':
+          return (a.hrMinutes - b.hrMinutes) * dir;
+        case 'additionalMinutes':
+          return (a.additionalMinutes - b.additionalMinutes) * dir;
+        case 'hoursSent': {
+          const valA = String(a.hoursSent || '').trim();
+          const valB = String(b.hoursSent || '').trim();
+          const isNumA = /^\d+(\.\d+)?$/.test(valA);
+          const isNumB = /^\d+(\.\d+)?$/.test(valB);
+          if (isNumA && isNumB) return (parseFloat(valA) - parseFloat(valB)) * dir;
+          if (isNumA !== isNumB) return isNumA ? -1 : 1;
+          if (!valA && valB) return 1;
+          if (valA && !valB) return -1;
+          return valA.localeCompare(valB) * dir;
+        }
+        case 'heHours':
+          return (Number(a.heHours || 0) - Number(b.heHours || 0)) * dir;
+        case 'isSent':
+          return (Number(a.isSent) - Number(b.isSent)) * dir;
+        case 'operador':
+        default:
+          return String(a.operador || '').localeCompare(String(b.operador || '')) * dir;
+      }
+    });
+
+    return rows;
   }, [
     isManager,
     operatorDirectoryList,
@@ -678,7 +747,18 @@ export default function Planilla({
     planillaSheetHorarioMap,
     rowEdits,
     workDate,
+    sortConfig,
   ]);
+
+  const handleSortDaily = (key) => {
+    setSortConfig((prev) => {
+      if (prev.key === key) {
+        return { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' };
+      }
+      const defaultDir = key === 'operador' || key === 'campaign' ? 'asc' : 'desc';
+      return { key, direction: defaultDir };
+    });
+  };
 
   const updateRowEdit = (code, patch) => {
     setRowEdits((prev) => ({
@@ -789,42 +869,13 @@ export default function Planilla({
   };
 
   const submitSingleRowToGoogleForm = async (row, targetDate) => {
-    const digitsOnly = String(row.operatorCode || '').replace(/[^\d]/g, '');
-    const campaignVal = String(row.campaign || '').trim().toUpperCase();
-    const hoursVal = String(row.hoursSent || '').trim();
-
-    const formParams = new URLSearchParams({
-      'entry.808678484': String(row.teamLeader || '').trim(),
-      'entry.582539325': digitsOnly,
-      'entry.1197529582': String(targetDate || '').trim(),
-      'entry.2092518052': String(row.heHours ?? '0').trim(),
-      'entry.1564270574': String(row.horario || '').trim(),
-      'entry.1988132588': String(row.observation || '').trim(),
-    });
-
-    if (campaignVal) {
-      formParams.set('entry.1373616438', campaignVal);
+    const url = buildDirectSubmitUrl(row, targetDate);
+    const popup = window.open(url, '_blank', 'noopener,noreferrer');
+    if (!popup) {
+      throw new Error(
+        'Activa las ventanas emergentes (pop-ups) para gestion-tl.vercel.app en la barra de direcciones y vuelve a intentar.'
+      );
     }
-
-    if (FIXED_HOURS_OPTIONS.includes(hoursVal)) {
-      formParams.set('entry.1850882939', hoursVal);
-    } else if (hoursVal) {
-      formParams.set('entry.1850882939', '__other_option__');
-      formParams.set('entry.1850882939.other_option_response', hoursVal);
-    }
-
-    formParams.set('fvv', '1');
-    formParams.set('pageHistory', '0');
-    formParams.set('submit', 'Submit');
-
-    await fetch(`${GOOGLE_FORM_BASE}/formResponse`, {
-      method: 'POST',
-      mode: 'no-cors',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-      },
-      body: formParams.toString(),
-    });
 
     const submissionPayload = {
       work_date: targetDate,
@@ -930,6 +981,71 @@ export default function Planilla({
     } finally {
       setSendingProgress('');
     }
+  };
+
+  batchSubmitRef.current = handleBatchSubmit;
+
+  useEffect(() => {
+    if (!isManager || activeTab !== 'llenado') return;
+    const onKeyDown = (e) => {
+      if (e.altKey && e.key === 'Enter') {
+        e.preventDefault();
+        if (batchSubmitRef.current) batchSubmitRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isManager, activeTab]);
+
+  const handleApplyGroupCampaign = () => {
+    if (dailyRows.length === 0 || !groupCampaign) return;
+    setRowEdits((prev) => {
+      const next = { ...prev };
+      dailyRows.forEach((row) => {
+        next[row.operatorCode] = {
+          ...(next[row.operatorCode] || {}),
+          campaign: groupCampaign,
+        };
+      });
+      return next;
+    });
+    setDailyNotice({
+      type: 'success',
+      text: `Se asignó la campaña ${groupCampaign} a los ${dailyRows.length} operadores visibles.`,
+    });
+  };
+
+  const handleApplyGroupTime = () => {
+    const minsToAdd = parseInt(groupTimeMinutes, 10) || 0;
+    if (minsToAdd <= 0 || dailyRows.length === 0) return;
+
+    setRowEdits((prev) => {
+      const next = { ...prev };
+      dailyRows.forEach((row) => {
+        const newAdic = Number(row.additionalMinutes || 0) + minsToAdd;
+        const { suggestedHours, suggestedObs } = computePlanillaSuggestion({
+          hrMinutes: parseTimeToMinutes(row.hrText),
+          additionalMinutes: newAdic,
+          additionalReason: groupTimeReason,
+          descanso: row.descanso,
+          workDate,
+        });
+        next[row.operatorCode] = {
+          ...(next[row.operatorCode] || {}),
+          additionalMinutes: String(newAdic),
+          additionalReason: groupTimeReason,
+          hoursSent: suggestedHours,
+          observation: suggestedObs,
+        };
+      });
+      return next;
+    });
+
+    setShowGroupTimeModal(false);
+    setDailyNotice({
+      type: 'success',
+      text: `Se sumaron +${minsToAdd} min (${groupTimeReason}) a los ${dailyRows.length} operadores visibles.`,
+    });
   };
 
   // =========================================================================
@@ -1706,7 +1822,7 @@ export default function Planilla({
                   </select>
                 </div>
 
-                <div className="gtl-input-icon-wrap" style={{ minWidth: '210px' }}>
+                <div className="gtl-input-icon-wrap" style={{ minWidth: '195px' }}>
                   <Search size={14} className="gtl-input-icon" />
                   <input
                     type="text"
@@ -1716,6 +1832,70 @@ export default function Planilla({
                     onChange={(e) => setDailySearch(e.target.value)}
                   />
                 </div>
+
+                {dailyRows.length > 0 && (
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                    <div
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '3px 6px',
+                        borderRadius: '8px',
+                        background: 'var(--bg-elevated)',
+                        border: '1px solid var(--border-color)',
+                      }}
+                    >
+                      <Globe size={13} color="var(--accent-Warm)" />
+                      <select
+                        className="gtl-select"
+                        value={groupCampaign}
+                        onChange={(e) => setGroupCampaign(e.target.value)}
+                        style={{
+                          width: 'auto',
+                          padding: '3px 6px',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          border: 'none',
+                          background: 'transparent',
+                        }}
+                        title="Campaña para aplicar al grupo visible"
+                      >
+                        {VALID_CAMPAIGNS.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="gtl-btn-secondary"
+                        onClick={handleApplyGroupCampaign}
+                        style={{ padding: '4px 9px', fontSize: '11px', fontWeight: 700 }}
+                        title={`Asignar ${groupCampaign} a los ${dailyRows.length} operadores visibles`}
+                      >
+                        Aplicar Campaña
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="gtl-btn-secondary"
+                      onClick={() => setShowGroupTimeModal(true)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        padding: '6px 10px',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                      }}
+                      title="Sumar tiempo adicional a todos los operadores visibles"
+                    >
+                      <span>⏱️ + Tiempo al Grupo</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -1761,6 +1941,11 @@ export default function Planilla({
                     {sendingProgress ||
                       `🚀 Enviar Planilla Seleccionada (${selectedDailyRows.length})`}
                   </span>
+                  {!sendingProgress && (
+                    <span style={{ fontSize: '10px', opacity: 0.8, fontWeight: 600 }}>
+                      (Alt + Enter)
+                    </span>
+                  )}
                 </button>
               </div>
             </div>
@@ -1816,15 +2001,50 @@ export default function Planilla({
                           style={{ width: '16px', height: '16px', cursor: 'pointer' }}
                         />
                       </th>
-                      <th style={{ textAlign: 'left', minWidth: '170px', padding: '10px 8px' }}>Asesor</th>
-                      <th style={{ textAlign: 'center', minWidth: '112px', padding: '10px 6px' }}>Campaña</th>
+                      <th
+                        onClick={() => handleSortDaily('operador')}
+                        style={{ textAlign: 'left', minWidth: '170px', padding: '10px 8px', cursor: 'pointer', userSelect: 'none' }}
+                      >
+                        Asesor {sortConfig.key === 'operador' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                      </th>
+                      <th
+                        onClick={() => handleSortDaily('campaign')}
+                        style={{ textAlign: 'center', minWidth: '112px', padding: '10px 6px', cursor: 'pointer', userSelect: 'none' }}
+                      >
+                        Campaña {sortConfig.key === 'campaign' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                      </th>
                       <th style={{ textAlign: 'center', minWidth: '118px', padding: '10px 6px' }}>Turno / Off</th>
-                      <th style={{ textAlign: 'center', width: '74px', padding: '10px 6px' }}>HR</th>
-                      <th style={{ textAlign: 'center', width: '82px', padding: '10px 6px' }}>Adic. (min)</th>
-                      <th style={{ textAlign: 'center', width: '76px', padding: '10px 6px' }}>Planilla</th>
-                      <th style={{ textAlign: 'center', width: '58px', padding: '10px 6px' }}>HE</th>
+                      <th
+                        onClick={() => handleSortDaily('hr')}
+                        style={{ textAlign: 'center', width: '74px', padding: '10px 6px', cursor: 'pointer', userSelect: 'none' }}
+                      >
+                        HR {sortConfig.key === 'hr' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                      </th>
+                      <th
+                        onClick={() => handleSortDaily('additionalMinutes')}
+                        style={{ textAlign: 'center', width: '82px', padding: '10px 6px', cursor: 'pointer', userSelect: 'none' }}
+                      >
+                        Adic. (min) {sortConfig.key === 'additionalMinutes' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                      </th>
+                      <th
+                        onClick={() => handleSortDaily('hoursSent')}
+                        style={{ textAlign: 'center', width: '76px', padding: '10px 6px', cursor: 'pointer', userSelect: 'none' }}
+                      >
+                        Planilla {sortConfig.key === 'hoursSent' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                      </th>
+                      <th
+                        onClick={() => handleSortDaily('heHours')}
+                        style={{ textAlign: 'center', width: '58px', padding: '10px 6px', cursor: 'pointer', userSelect: 'none' }}
+                      >
+                        HE {sortConfig.key === 'heHours' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                      </th>
                       <th style={{ textAlign: 'left', minWidth: '150px', padding: '10px 8px' }}>Observación</th>
-                      <th style={{ textAlign: 'center', minWidth: '114px', padding: '10px 6px' }}>Estado / Link</th>
+                      <th
+                        onClick={() => handleSortDaily('isSent')}
+                        style={{ textAlign: 'center', minWidth: '114px', padding: '10px 6px', cursor: 'pointer', userSelect: 'none' }}
+                      >
+                        Estado / Link {sortConfig.key === 'isSent' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -2371,6 +2591,112 @@ export default function Planilla({
               )}
             </div>
           </div>
+
+          {showGroupTimeModal && (
+            <div
+              className="gtl-modal-overlay"
+              onClick={() => setShowGroupTimeModal(false)}
+              style={{
+                position: 'fixed',
+                inset: 0,
+                background: 'rgba(2, 6, 23, 0.65)',
+                backdropFilter: 'blur(6px)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                zIndex: 1200,
+                padding: '16px',
+              }}
+            >
+              <div
+                className="gtl-card"
+                onClick={(e) => e.stopPropagation()}
+                style={{ width: '100%', maxWidth: '420px', marginBottom: 0 }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                  <strong style={{ fontSize: '15px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                    <Clock size={16} color="var(--accent-Warm)" />
+                    <span>+ Tiempo Adicional al Grupo</span>
+                  </strong>
+                  <button
+                    type="button"
+                    className="gtl-btn-secondary"
+                    onClick={() => setShowGroupTimeModal(false)}
+                    style={{ padding: '4px 6px' }}
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+
+                <div
+                  style={{
+                    fontSize: '12px',
+                    padding: '8px 10px',
+                    borderRadius: '8px',
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border-color)',
+                    marginBottom: '12px',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  Se sumará a los <strong style={{ color: 'var(--accent-Warm)' }}>{dailyRows.length}</strong> operadores visibles en vista
+                  {selectedTL !== 'Todos' ? ` (${selectedTL})` : ''}.
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                      MINUTOS A SUMAR
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="240"
+                      className="gtl-input"
+                      placeholder="Ej. 15"
+                      value={groupTimeMinutes}
+                      onChange={(e) => setGroupTimeMinutes(e.target.value)}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                      MOTIVO
+                    </label>
+                    <select
+                      className="gtl-select"
+                      value={groupTimeReason}
+                      onChange={(e) => setGroupTimeReason(e.target.value)}
+                    >
+                      {GROUP_TIME_REASONS.map((reason) => (
+                        <option key={reason} value={reason}>
+                          {reason}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '6px' }}>
+                    <button
+                      type="button"
+                      className="gtl-btn-secondary"
+                      onClick={() => setShowGroupTimeModal(false)}
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      className="gtl-btn-primary"
+                      disabled={!(parseInt(groupTimeMinutes, 10) > 0)}
+                      onClick={handleApplyGroupTime}
+                    >
+                      Sumar +{parseInt(groupTimeMinutes, 10) || 0}m a {dailyRows.length} ops
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </>
       )}
 
