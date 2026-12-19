@@ -45,6 +45,31 @@ const PLANILLA_STATUS_OPTIONS = [
   'S',
 ];
 
+const FIXED_HOURS_OPTIONS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
+
+const VALID_CAMPAIGNS = [
+  'PERU',
+  'CHILE',
+  'MEXICO',
+  'PSMEXICO',
+  'ECUADOR',
+  'URUGUAY',
+  'COLOMBIA',
+  'PARAGUAY',
+  'COSTA RICA',
+];
+
+const VALID_HORARIOS = [
+  '07:00-16:00',
+  '09:00-18:00',
+  '10:00-19:00',
+  '12:00-21:00',
+  '13:00-22:00',
+  '15:00-00:00',
+  '17:00-21:00',
+  '22:00-07:00',
+];
+
 const WEEKDAYS_UPPER = [
   'DOMINGO',
   'LUNES',
@@ -215,10 +240,10 @@ function buildPrefilledFormUrl(row, workDate) {
     'entry.808678484': row.teamLeader || '',
     'entry.582539325': digitsOnly,
     'entry.1197529582': workDate,
-    'entry.1373616438': String(row.descanso || '').toUpperCase(),
+    'entry.1373616438': String(row.campaign || '').toUpperCase(),
     'entry.1850882939': row.hoursSent || '',
     'entry.2092518052': String(row.heHours ?? '0'),
-    'entry.1564270574': row.horario || '',
+    'entry.1564270574': String(row.horario || '').trim(),
     'entry.1988132588': row.observation || '',
   });
   return `${GOOGLE_FORM_BASE}/viewform?${params.toString()}`;
@@ -435,6 +460,7 @@ export default function Planilla({
   const [rowEdits, setRowEdits] = useState({});
   const [selectedCodes, setSelectedCodes] = useState({});
   const [sendingProgress, setSendingProgress] = useState('');
+  const [sendingRowCode, setSendingRowCode] = useState('');
   const [dailyNotice, setDailyNotice] = useState({ type: '', text: '' });
   const userChangedTLRef = useRef(false);
 
@@ -526,6 +552,16 @@ export default function Planilla({
     [loadedHoursMap]
   );
 
+  const planillaSheetHorarioMap = useMemo(() => {
+    const map = new Map();
+    planillaSheetData.forEach((r) => {
+      const code = String(r.operatorCode || '').trim().toUpperCase();
+      const h = String(r.horario || '').trim();
+      if (code && h) map.set(code, h);
+    });
+    return map;
+  }, [planillaSheetData]);
+
   const dailyRows = useMemo(() => {
     if (!isManager) return [];
     const q = dailySearch.trim().toLowerCase();
@@ -566,6 +602,13 @@ export default function Planilla({
             ? edit.additionalMinutes
             : String(adj.extra_minutes || 0);
 
+        const rawCampaign =
+          edit.campaign !== undefined
+            ? edit.campaign
+            : op.campaign
+            ? String(op.campaign).trim().toUpperCase()
+            : '';
+
         const rawDescanso =
           edit.descanso !== undefined
             ? edit.descanso
@@ -573,14 +616,14 @@ export default function Planilla({
             ? op.descanso.toUpperCase()
             : sub?.descanso || '';
 
+        const opHorarioClean = String(op.horario || '').trim();
+        const sheetHorario = planillaSheetHorarioMap.get(code) || '';
         const rawHorario =
           edit.horario !== undefined
             ? edit.horario
-            : op.horario && op.horario !== '-'
-            ? op.horario
-            : op.turno && op.turno !== '-'
-            ? op.turno
-            : sub?.horario || '';
+            : VALID_HORARIOS.includes(opHorarioClean)
+            ? opHorarioClean
+            : sheetHorario || sub?.horario || '';
 
         const { suggestedHours, suggestedObs } = computePlanillaSuggestion({
           hrMinutes: effectiveHrMin,
@@ -609,12 +652,9 @@ export default function Planilla({
           operatorCode: code,
           operador: op.operador || code,
           teamLeader: op.teamLeader || 'Sin asignar',
+          campaign: rawCampaign,
           descanso: rawDescanso,
-          hasBd2Descanso: Boolean(op.descanso && op.descanso !== '-'),
           horario: rawHorario,
-          hasBd2Horario: Boolean(
-            (op.horario && op.horario !== '-') || (op.turno && op.turno !== '-')
-          ),
           hrText,
           additionalMinutes: numericAdditional,
           additionalMinutesInput,
@@ -635,6 +675,7 @@ export default function Planilla({
     hasLoadedHoursForDate,
     loadedHoursMap,
     bd3MinutesMap,
+    planillaSheetHorarioMap,
     rowEdits,
     workDate,
   ]);
@@ -739,9 +780,127 @@ export default function Planilla({
     });
   };
 
-  const handleBatchSubmit = async () => {
-    if (!isManager || selectedDailyRows.length === 0 || sendingProgress) return;
+  const validatePlanillaRow = (row) => {
+    const missing = [];
+    if (!String(row.campaign || '').trim()) missing.push('Campaña');
+    if (!String(row.horario || '').trim()) missing.push('Horario');
+    if (!String(row.hoursSent || '').trim()) missing.push('Planilla');
+    return missing;
+  };
+
+  const submitSingleRowToGoogleForm = async (row, targetDate) => {
+    const digitsOnly = String(row.operatorCode || '').replace(/[^\d]/g, '');
+    const campaignVal = String(row.campaign || '').trim().toUpperCase();
+    const hoursVal = String(row.hoursSent || '').trim();
+
+    const formParams = new URLSearchParams({
+      'entry.808678484': String(row.teamLeader || '').trim(),
+      'entry.582539325': digitsOnly,
+      'entry.1197529582': String(targetDate || '').trim(),
+      'entry.2092518052': String(row.heHours ?? '0').trim(),
+      'entry.1564270574': String(row.horario || '').trim(),
+      'entry.1988132588': String(row.observation || '').trim(),
+    });
+
+    if (campaignVal) {
+      formParams.set('entry.1373616438', campaignVal);
+    }
+
+    if (FIXED_HOURS_OPTIONS.includes(hoursVal)) {
+      formParams.set('entry.1850882939', hoursVal);
+    } else if (hoursVal) {
+      formParams.set('entry.1850882939', '__other_option__');
+      formParams.set('entry.1850882939.other_option_response', hoursVal);
+    }
+
+    formParams.set('fvv', '1');
+    formParams.set('pageHistory', '0');
+    formParams.set('submit', 'Submit');
+
+    await fetch(`${GOOGLE_FORM_BASE}/formResponse`, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+      },
+      body: formParams.toString(),
+    });
+
+    const submissionPayload = {
+      work_date: targetDate,
+      operator_code: row.operatorCode,
+      operator_name: row.operador,
+      team_leader: row.teamLeader,
+      descanso: String(row.descanso || '').toUpperCase(),
+      horario: String(row.horario || '').trim(),
+      hours_sent: String(row.hoursSent || '').trim(),
+      he_hours: Number(row.heHours) || 0,
+      observation: String(row.observation || '').trim(),
+      submitted_at: new Date().toISOString(),
+    };
+
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('planilla_submissions')
+        .upsert(submissionPayload, { onConflict: 'work_date,operator_code' })
+        .select()
+        .single();
+      if (error) {
+        console.error('Error guardando planilla_submissions:', error);
+      } else if (data) {
+        setSubmissionsMap((prev) => ({ ...prev, [row.operatorCode]: data }));
+        return;
+      }
+    }
+
+    setSubmissionsMap((prev) => ({ ...prev, [row.operatorCode]: submissionPayload }));
+  };
+
+  const handleSingleSubmit = async (row) => {
+    if (!isManager || sendingProgress || sendingRowCode) return;
     setDailyNotice({ type: '', text: '' });
+
+    const missing = validatePlanillaRow(row);
+    if (missing.length > 0) {
+      setDailyNotice({
+        type: 'error',
+        text: `Falta completar ${missing.join(', ')} para ${row.operador} (${row.operatorCode}) antes de enviar.`,
+      });
+      return;
+    }
+
+    setSendingRowCode(row.operatorCode);
+    try {
+      await submitSingleRowToGoogleForm(row, workDate);
+      setDailyNotice({
+        type: 'success',
+        text: `Registro de ${row.operador} (${row.operatorCode}) enviado a RRHH y guardado en Supabase.`,
+      });
+    } catch (err) {
+      console.error('Error en envío individual de Planilla:', err);
+      setDailyNotice({
+        type: 'error',
+        text: err?.message || `No se pudo enviar el registro de ${row.operador}.`,
+      });
+    } finally {
+      setSendingRowCode('');
+    }
+  };
+
+  const handleBatchSubmit = async () => {
+    if (!isManager || selectedDailyRows.length === 0 || sendingProgress || sendingRowCode) return;
+    setDailyNotice({ type: '', text: '' });
+
+    for (const row of selectedDailyRows) {
+      const missing = validatePlanillaRow(row);
+      if (missing.length > 0) {
+        setDailyNotice({
+          type: 'error',
+          text: `Falta completar ${missing.join(', ')} para ${row.operador} (${row.operatorCode}) antes de enviar.`,
+        });
+        return;
+      }
+    }
 
     const total = selectedDailyRows.length;
     let sentCount = 0;
@@ -750,50 +909,10 @@ export default function Planilla({
       for (let i = 0; i < total; i++) {
         const row = selectedDailyRows[i];
         setSendingProgress(`Enviando ${i + 1} de ${total}...`);
-
-        const digitsOnly = String(row.operatorCode || '').replace(/[^\d]/g, '');
-        const formParams = new URLSearchParams({
-          'entry.808678484': row.teamLeader || '',
-          'entry.582539325': digitsOnly,
-          'entry.1197529582': workDate,
-          'entry.1373616438': String(row.descanso || '').toUpperCase(),
-          'entry.1850882939': row.hoursSent || '',
-          'entry.2092518052': String(row.heHours ?? '0'),
-          'entry.1564270574': row.horario || '',
-          'entry.1988132588': row.observation || '',
-        });
-
-        await fetch(`${GOOGLE_FORM_BASE}/formResponse`, {
-          method: 'POST',
-          mode: 'no-cors',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-          },
-          body: formParams.toString(),
-        });
-
-        if (supabase) {
-          const { error } = await supabase.from('planilla_submissions').upsert(
-            {
-              work_date: workDate,
-              operator_code: row.operatorCode,
-              operator_name: row.operador,
-              team_leader: row.teamLeader,
-              descanso: String(row.descanso || '').toUpperCase(),
-              horario: row.horario || '',
-              hours_sent: row.hoursSent || '',
-              he_hours: Number(row.heHours) || 0,
-              observation: row.observation || '',
-              submitted_at: new Date().toISOString(),
-            },
-            { onConflict: 'work_date,operator_code' }
-          );
-          if (error) console.error('Error guardando planilla_submissions:', error);
-        }
-
+        await submitSingleRowToGoogleForm(row, workDate);
         sentCount += 1;
         if (i < total - 1) {
-          await new Promise((res) => setTimeout(res, 300));
+          await new Promise((res) => setTimeout(res, 350));
         }
       }
 
@@ -801,7 +920,7 @@ export default function Planilla({
         type: 'success',
         text: `Se enviaron ${sentCount} registros al formulario de RRHH y se respaldaron en Supabase.`,
       });
-      await fetchDailySupabaseData(workDate);
+      setSelectedCodes({});
     } catch (err) {
       console.error('Error en envío masivo de Planilla:', err);
       setDailyNotice({
@@ -1697,26 +1816,27 @@ export default function Planilla({
                           style={{ width: '16px', height: '16px', cursor: 'pointer' }}
                         />
                       </th>
-                      <th style={{ textAlign: 'left', minWidth: '175px', padding: '10px 8px' }}>Asesor</th>
-                      <th style={{ textAlign: 'center', minWidth: '108px', padding: '10px 6px' }}>Turno / Off</th>
+                      <th style={{ textAlign: 'left', minWidth: '170px', padding: '10px 8px' }}>Asesor</th>
+                      <th style={{ textAlign: 'center', minWidth: '112px', padding: '10px 6px' }}>Campaña</th>
+                      <th style={{ textAlign: 'center', minWidth: '118px', padding: '10px 6px' }}>Turno / Off</th>
                       <th style={{ textAlign: 'center', width: '74px', padding: '10px 6px' }}>HR</th>
                       <th style={{ textAlign: 'center', width: '82px', padding: '10px 6px' }}>Adic. (min)</th>
                       <th style={{ textAlign: 'center', width: '76px', padding: '10px 6px' }}>Planilla</th>
                       <th style={{ textAlign: 'center', width: '58px', padding: '10px 6px' }}>HE</th>
-                      <th style={{ textAlign: 'left', minWidth: '155px', padding: '10px 8px' }}>Observación</th>
+                      <th style={{ textAlign: 'left', minWidth: '150px', padding: '10px 8px' }}>Observación</th>
                       <th style={{ textAlign: 'center', minWidth: '114px', padding: '10px 6px' }}>Estado / Link</th>
                     </tr>
                   </thead>
                   <tbody>
                     {loadingDaily ? (
                       <tr>
-                        <td colSpan={9} style={{ textAlign: 'center', padding: '26px', color: 'var(--text-secondary)' }}>
+                        <td colSpan={10} style={{ textAlign: 'center', padding: '26px', color: 'var(--text-secondary)' }}>
                           Cargando ajustes y envíos del {workDate}...
                         </td>
                       </tr>
                     ) : dailyRows.length === 0 ? (
                       <tr>
-                        <td colSpan={9} style={{ textAlign: 'center', padding: '26px', color: 'var(--text-secondary)' }}>
+                        <td colSpan={10} style={{ textAlign: 'center', padding: '26px', color: 'var(--text-secondary)' }}>
                           No hay operadores para el filtro seleccionado.
                         </td>
                       </tr>
@@ -1745,46 +1865,82 @@ export default function Planilla({
                             </div>
                           </td>
 
-                          {/* TURNO / OFF FUSIONADOS */}
+                          {/* CAMPAÑA EDITABLE */}
+                          <td style={{ textAlign: 'center', padding: '8px 6px' }}>
+                            <select
+                              className="gtl-select"
+                              value={row.campaign}
+                              onChange={(e) =>
+                                updateRowEdit(row.operatorCode, { campaign: e.target.value })
+                              }
+                              style={{
+                                padding: '4px 6px',
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                width: '108px',
+                                borderColor: !row.campaign ? 'rgba(244, 63, 94, 0.55)' : undefined,
+                              }}
+                              title="Campaña / País"
+                            >
+                              <option value="">-- Campaña --</option>
+                              {row.campaign && !VALID_CAMPAIGNS.includes(row.campaign) && (
+                                <option value={row.campaign}>{row.campaign}</option>
+                              )}
+                              {VALID_CAMPAIGNS.map((c) => (
+                                <option key={c} value={c}>
+                                  {c}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+
+                          {/* TURNO / OFF EDITABLES */}
                           <td style={{ textAlign: 'center', padding: '8px 6px' }}>
                             <div>
-                              {row.hasBd2Horario ? (
-                                <span style={{ fontWeight: 700, fontSize: '12px', fontFamily: 'monospace' }}>
-                                  {row.horario}
-                                </span>
-                              ) : (
-                                <input
-                                  type="text"
-                                  className="gtl-input"
-                                  placeholder="13:00-22:00"
-                                  value={row.horario}
-                                  onChange={(e) =>
-                                    updateRowEdit(row.operatorCode, { horario: e.target.value })
-                                  }
-                                  style={{ padding: '3px 6px', fontSize: '11px', width: '98px', textAlign: 'center' }}
-                                />
-                              )}
+                              <select
+                                className="gtl-select"
+                                value={row.horario}
+                                onChange={(e) =>
+                                  updateRowEdit(row.operatorCode, { horario: e.target.value })
+                                }
+                                style={{
+                                  padding: '3px 5px',
+                                  fontSize: '11px',
+                                  fontWeight: 700,
+                                  fontFamily: 'monospace',
+                                  width: '108px',
+                                  borderColor: !row.horario ? 'rgba(244, 63, 94, 0.55)' : undefined,
+                                }}
+                                title="Turno / Horario"
+                              >
+                                <option value="">-- Horario --</option>
+                                {row.horario && !VALID_HORARIOS.includes(row.horario) && (
+                                  <option value={row.horario}>{row.horario}</option>
+                                )}
+                                {VALID_HORARIOS.map((h) => (
+                                  <option key={h} value={h}>
+                                    {h}
+                                  </option>
+                                ))}
+                              </select>
                             </div>
-                            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px', fontWeight: 600 }}>
-                              {row.hasBd2Descanso ? (
-                                <span>Off: {row.descanso}</span>
-                              ) : (
-                                <select
-                                  className="gtl-select"
-                                  value={row.descanso}
-                                  onChange={(e) =>
-                                    updateRowEdit(row.operatorCode, { descanso: e.target.value })
-                                  }
-                                  style={{ padding: '2px 4px', fontSize: '11px', width: 'auto' }}
-                                >
-                                  <option value="">Off: --</option>
-                                  {WEEKDAYS_UPPER.map((d) => (
-                                    <option key={d} value={d}>
-                                      {d}
-                                    </option>
-                                  ))}
-                                </select>
-                              )}
+                            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '3px', fontWeight: 600 }}>
+                              <select
+                                className="gtl-select"
+                                value={row.descanso}
+                                onChange={(e) =>
+                                  updateRowEdit(row.operatorCode, { descanso: e.target.value })
+                                }
+                                style={{ padding: '2px 4px', fontSize: '11px', width: '108px' }}
+                                title="Día de descanso (referencia interna)"
+                              >
+                                <option value="">Off: --</option>
+                                {WEEKDAYS_UPPER.map((d) => (
+                                  <option key={d} value={d}>
+                                    Off: {d}
+                                  </option>
+                                ))}
+                              </select>
                             </div>
                           </td>
 
@@ -1885,12 +2041,29 @@ export default function Planilla({
                                   Pendiente
                                 </span>
                               )}
+                              <button
+                                type="button"
+                                className="gtl-btn-primary"
+                                disabled={Boolean(sendingProgress) || sendingRowCode === row.operatorCode}
+                                onClick={() => handleSingleSubmit(row)}
+                                title="Enviar automáticamente al Google Form de RRHH"
+                                style={{
+                                  padding: '4px 8px',
+                                  fontSize: '11px',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                }}
+                              >
+                                <Send size={12} />
+                                <span>{sendingRowCode === row.operatorCode ? '...' : 'Enviar'}</span>
+                              </button>
                               <a
                                 href={buildPrefilledFormUrl(row, workDate)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="gtl-btn-secondary"
-                                title="Abrir Google Form pre-llenado"
+                                title="Vista previa manual en Google Form"
                                 style={{ padding: '4px 6px', display: 'inline-flex', alignItems: 'center' }}
                               >
                                 <ExternalLink size={13} />
@@ -1990,12 +2163,29 @@ export default function Planilla({
                             Pendiente
                           </span>
                         )}
+                        <button
+                          type="button"
+                          className="gtl-btn-primary"
+                          disabled={Boolean(sendingProgress) || sendingRowCode === row.operatorCode}
+                          onClick={() => handleSingleSubmit(row)}
+                          title="Enviar automáticamente al Google Form de RRHH"
+                          style={{
+                            padding: '4px 8px',
+                            fontSize: '11px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                          }}
+                        >
+                          <Send size={12} />
+                          <span>{sendingRowCode === row.operatorCode ? '...' : 'Enviar'}</span>
+                        </button>
                         <a
                           href={buildPrefilledFormUrl(row, workDate)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="gtl-btn-secondary"
-                          title="Abrir Google Form pre-llenado"
+                          title="Vista previa manual en Google Form"
                           style={{ padding: '4px 7px', display: 'inline-flex', alignItems: 'center' }}
                         >
                           <ExternalLink size={13} />
@@ -2086,24 +2276,77 @@ export default function Planilla({
 
                       <div>
                         <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '3px' }}>
+                          CAMPAÑA
+                        </div>
+                        <select
+                          className="gtl-select"
+                          value={row.campaign}
+                          onChange={(e) =>
+                            updateRowEdit(row.operatorCode, { campaign: e.target.value })
+                          }
+                          style={{
+                            padding: '5px 6px',
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            borderColor: !row.campaign ? 'rgba(244, 63, 94, 0.55)' : undefined,
+                          }}
+                        >
+                          <option value="">-- Campaña --</option>
+                          {row.campaign && !VALID_CAMPAIGNS.includes(row.campaign) && (
+                            <option value={row.campaign}>{row.campaign}</option>
+                          )}
+                          {VALID_CAMPAIGNS.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '3px' }}>
                           TURNO / OFF
                         </div>
-                        <div style={{ fontSize: '11px', fontWeight: 700 }}>
-                          {row.hasBd2Horario ? row.horario : (
-                            <input
-                              type="text"
-                              className="gtl-input"
-                              placeholder="13:00-22:00"
-                              value={row.horario}
-                              onChange={(e) =>
-                                updateRowEdit(row.operatorCode, { horario: e.target.value })
-                              }
-                              style={{ padding: '4px 6px', fontSize: '11px' }}
-                            />
-                          )}
-                          <div style={{ color: 'var(--text-muted)', marginTop: '2px' }}>
-                            Off: {row.descanso || '--'}
-                          </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                          <select
+                            className="gtl-select"
+                            value={row.horario}
+                            onChange={(e) =>
+                              updateRowEdit(row.operatorCode, { horario: e.target.value })
+                            }
+                            style={{
+                              padding: '4px 6px',
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              fontFamily: 'monospace',
+                              borderColor: !row.horario ? 'rgba(244, 63, 94, 0.55)' : undefined,
+                            }}
+                          >
+                            <option value="">-- Horario --</option>
+                            {row.horario && !VALID_HORARIOS.includes(row.horario) && (
+                              <option value={row.horario}>{row.horario}</option>
+                            )}
+                            {VALID_HORARIOS.map((h) => (
+                              <option key={h} value={h}>
+                                {h}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            className="gtl-select"
+                            value={row.descanso}
+                            onChange={(e) =>
+                              updateRowEdit(row.operatorCode, { descanso: e.target.value })
+                            }
+                            style={{ padding: '3px 6px', fontSize: '11px' }}
+                          >
+                            <option value="">Off: --</option>
+                            {WEEKDAYS_UPPER.map((d) => (
+                              <option key={d} value={d}>
+                                Off: {d}
+                              </option>
+                            ))}
+                          </select>
                         </div>
                       </div>
 

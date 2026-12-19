@@ -108,9 +108,9 @@ export default function Reportes({
     }
   }, [userRole, defaultTeamLeader]);
 
-  const fetchReports = async () => {
+  const fetchReports = async (silent = false) => {
     if (!supabase) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     setErrorMsg('');
 
     try {
@@ -161,7 +161,7 @@ export default function Reportes({
   };
 
   useEffect(() => {
-    fetchReports();
+    fetchReports(realtimeRefreshKey > 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userRole, currentOperatorCode, realtimeRefreshKey]);
 
@@ -181,7 +181,10 @@ export default function Reportes({
     });
   };
 
-  const handleSaveResponse = async (rep) => {
+  const handleSaveResponse = async (rep, e) => {
+    if (e && typeof e.preventDefault === 'function') {
+      e.preventDefault();
+    }
     if (!supabase) return;
     const draft = getDraft(rep);
     setSavingId(rep.id);
@@ -193,7 +196,7 @@ export default function Reportes({
         currentOperatorName || currentOperatorCode || 'Team Leader'
       ).trim();
 
-      const { error } = await supabase
+      const { data: updatedReport, error } = await supabase
         .from('order_reports')
         .update({
           status: draft.status,
@@ -202,12 +205,23 @@ export default function Reportes({
           responded_at: new Date().toISOString(),
           is_read_by_operator: false,
         })
-        .eq('id', rep.id);
+        .eq('id', rep.id)
+        .select()
+        .single();
 
       if (error) throw error;
 
+      if (updatedReport) {
+        setReports((prev) =>
+          prev.map((r) => (r.id === rep.id ? updatedReport : r))
+        );
+      }
+      setDrafts((prev) => {
+        const next = { ...prev };
+        delete next[rep.id];
+        return next;
+      });
       setFeedbackMsg(`Reporte de orden ${rep.order_id} guardado como ${draft.status}.`);
-      await fetchReports();
       if (onReportsChanged) onReportsChanged();
     } catch (err) {
       console.error('Error al responder reporte:', err);
@@ -502,7 +516,7 @@ export default function Reportes({
             <button
               type="button"
               className="gtl-btn-secondary"
-              onClick={fetchReports}
+              onClick={() => fetchReports(false)}
               disabled={loading}
               style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
             >
@@ -800,7 +814,7 @@ export default function Reportes({
                     type="button"
                     className="gtl-btn-primary"
                     disabled={savingId === rep.id}
-                    onClick={() => handleSaveResponse(rep)}
+                    onClick={(e) => handleSaveResponse(rep, e)}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -809,7 +823,7 @@ export default function Reportes({
                     }}
                   >
                     <Send size={13} />
-                    <span>{savingId === rep.id ? 'Guardando...' : 'Guardar'}</span>
+                    <span>{savingId === rep.id ? 'Enviando...' : 'Guardar'}</span>
                   </button>
                 </div>
 

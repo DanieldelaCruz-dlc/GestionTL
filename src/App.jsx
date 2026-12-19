@@ -995,21 +995,23 @@ export default function App() {
         .trim()
         .toUpperCase();
 
-      const turno = String(
-        getRowValue(row, ['TURNO', 'HORARIO', 'SHIFT']) || '-'
+      const horario = String(
+        getRowValue(row, ['HORARIO', 'TURNO', 'SHIFT']) || ''
       ).trim();
 
       const descanso = String(
-        getRowValue(row, ['DESCANSO', 'DIA DE DESCANSO', 'DÍA DE DESCANSO', 'DAY OFF']) || '-'
-      ).trim();
+        getRowValue(row, ['DESCANSO', 'DIA DE DESCANSO', 'DÍA DE DESCANSO', 'DAY OFF', 'OFF']) || ''
+      )
+        .trim()
+        .toUpperCase();
 
       map.set(code, {
         usuario: code,
         operador: operatorName,
         teamLeader,
         campaign,
-        turno,
-        horario: turno,
+        turno: horario || '-',
+        horario,
         descanso,
       });
     });
