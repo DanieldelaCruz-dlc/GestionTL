@@ -304,25 +304,25 @@ function ReindeerLoader({ subtitle = 'Cargando datos operativos...' }) {
 const DEFAULT_AVATAR = { type: 'color', color: '#06B6D4', imageData: '' };
 const DEFAULT_UI_PREFS = {
   theme: 'light',
-  bgPreset: 'rocas',
+  bgPreset: 'minimalista',
   customBg: '',
   avatar: DEFAULT_AVATAR,
 };
 
 function normalizeBgPreset(raw) {
   const val = String(raw || '').trim().toLowerCase();
-  if (!val || val === 'rocas grises' || val === 'rocas') return 'rocas';
+  if (!val || val === 'minimalista') return 'minimalista';
+  if (val === 'rocas grises' || val === 'rocas') return 'rocas';
   if (val === 'aurora tech' || val === 'aurora') return 'aurora';
-  if (val === 'minimalista') return 'minimalista';
   if (val === 'custom') return 'custom';
-  return 'rocas';
+  return 'minimalista';
 }
 
 function normalizeUiPrefs(rawPrefs) {
   const p = rawPrefs && typeof rawPrefs === 'object' ? rawPrefs : {};
   const customBg = typeof p.customBg === 'string' ? p.customBg : '';
   let bgPreset = normalizeBgPreset(p.bgPreset);
-  if (bgPreset === 'custom' && !customBg) bgPreset = 'rocas';
+  if (bgPreset === 'custom' && !customBg) bgPreset = 'minimalista';
   const avatarObj = p.avatar && typeof p.avatar === 'object' ? p.avatar : {};
   return {
     theme: p.theme === 'dark' ? 'dark' : 'light',
@@ -338,7 +338,7 @@ function normalizeUiPrefs(rawPrefs) {
 
 export default function App() {
   const [theme, setTheme] = useState('light');
-  const [bgMode, setBgMode] = useState('rocas');
+  const [bgMode, setBgMode] = useState('minimalista');
   const [customBgData, setCustomBgData] = useState('');
   const [userAvatar, setUserAvatar] = useState(DEFAULT_AVATAR);
   const [showBgMenu, setShowBgMenu] = useState(false);
@@ -441,7 +441,7 @@ export default function App() {
 
   const handleRemoveCustomBg = (e) => {
     e.stopPropagation();
-    saveUserPreferences({ bgPreset: 'rocas', customBg: '' });
+    saveUserPreferences({ bgPreset: 'minimalista', customBg: '' });
   };
 
   useEffect(() => {

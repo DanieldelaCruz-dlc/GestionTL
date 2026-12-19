@@ -1856,8 +1856,6 @@ export default function Planilla({
                           padding: '3px 6px',
                           fontSize: '12px',
                           fontWeight: 700,
-                          border: 'none',
-                          background: 'transparent',
                         }}
                         title="Campaña para aplicar al grupo visible"
                       >

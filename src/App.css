@@ -570,6 +570,30 @@ body {
   border-color: var(--accent-Warm);
 }
 
+[data-theme='light'] select,
+[data-theme='light'] .gtl-select {
+  color-scheme: light;
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+[data-theme='light'] select option,
+[data-theme='light'] .gtl-select option {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+[data-theme='dark'] select,
+[data-theme='dark'] .gtl-select {
+  color-scheme: dark;
+}
+
+[data-theme='dark'] select option,
+[data-theme='dark'] .gtl-select option {
+  background-color: #0f172a;
+  color: #f8fafc;
+}
+
 .gtl-btn-primary {
   background: var(--accent-primary);
   color: var(--accent-primary-text);
