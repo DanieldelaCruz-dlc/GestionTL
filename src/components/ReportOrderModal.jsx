@@ -38,6 +38,7 @@ function normalizeCampaign(raw) {
 export default function ReportOrderModal({
   onClose,
   onSubmitted,
+  userRole = 'operador',
   operatorCode = '',
   operatorName = '',
   teamLeader = '',
@@ -71,10 +72,17 @@ export default function ReportOrderModal({
     setErrorMsg('');
 
     try {
+      const resolvedTeamLeader =
+        userRole === 'admin'
+          ? 'ADMINISTRADOR'
+          : userRole === 'tl'
+          ? String(teamLeader || operatorCode || 'TEAM LEADER').trim()
+          : String(teamLeader || 'Sin asignar').trim();
+
       const payload = {
         operator_code: String(operatorCode || '').trim().toUpperCase() || 'SIN_CODIGO',
         operator_name: String(operatorName || operatorCode || 'Usuario').trim(),
-        team_leader: String(teamLeader || 'Sin asignar').trim(),
+        team_leader: resolvedTeamLeader,
         report_type: reportType,
         campaign,
         order_id: cleanOrderId,
@@ -184,8 +192,21 @@ export default function ReportOrderModal({
             )}
           </div>
           <div>
-            <span style={{ color: 'var(--text-muted)', fontWeight: 700 }}>Team Leader: </span>
-            <strong>{teamLeader || 'Sin asignar'}</strong>
+            {userRole === 'admin' ? (
+              <>
+                <span style={{ color: 'var(--text-muted)', fontWeight: 700 }}>Rol: </span>
+                <strong>Administrador</strong>
+              </>
+            ) : (
+              <>
+                <span style={{ color: 'var(--text-muted)', fontWeight: 700 }}>Team Leader: </span>
+                <strong>
+                  {userRole === 'tl'
+                    ? teamLeader || operatorCode || 'Team Leader'
+                    : teamLeader || 'Sin asignar'}
+                </strong>
+              </>
+            )}
           </div>
         </div>
 

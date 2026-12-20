@@ -949,6 +949,65 @@ export default function Reportes({
                     >
                       #{cleanId}
                     </span>
+                    {isManager && (
+                      <>
+                        <button
+                          type="button"
+                          className="gtl-btn-secondary"
+                          title="Copiar para Excel de Correcciones (Verificación)"
+                          onClick={() => openExcelModal(rep, cleanId)}
+                          style={{
+                            padding: '5px 9px',
+                            fontSize: '11px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            color: copiedBadge === `excel_${rep.id}` ? '#10B981' : undefined,
+                            borderColor:
+                              copiedBadge === `excel_${rep.id}`
+                                ? 'rgba(16, 185, 129, 0.45)'
+                                : undefined,
+                          }}
+                        >
+                          {copiedBadge === `excel_${rep.id}` ? (
+                            <Check size={12} />
+                          ) : (
+                            <FileSpreadsheet size={12} />
+                          )}
+                          <span>
+                            {copiedBadge === `excel_${rep.id}` ? 'Copiado ✅' : 'Excel'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className="gtl-btn-secondary"
+                          title="Copiar reporte para grupo de Teams"
+                          onClick={() => openTeamsModal(rep, cleanId)}
+                          style={{
+                            padding: '5px 9px',
+                            fontSize: '11px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            color: copiedBadge === `teams_${rep.id}` ? '#10B981' : undefined,
+                            borderColor:
+                              copiedBadge === `teams_${rep.id}`
+                                ? 'rgba(16, 185, 129, 0.45)'
+                                : undefined,
+                          }}
+                        >
+                          {copiedBadge === `teams_${rep.id}` ? (
+                            <Check size={12} />
+                          ) : (
+                            <MessageSquare size={12} />
+                          )}
+                          <span>
+                            {copiedBadge === `teams_${rep.id}` ? 'Copiado ✅' : 'Teams'}
+                          </span>
+                        </button>
+                      </>
+                    )}
                     <a
                       href={`https://panel.2wcall.com/order/change/${cleanId}`}
                       target="_blank"
@@ -983,65 +1042,6 @@ export default function Reportes({
                       <Headphones size={12} />
                       <span>Audio</span>
                     </a>
-                    {isManager && (
-                      <>
-                        <button
-                          type="button"
-                          className="gtl-btn-secondary"
-                          title="Copiar para Excel de Correcciones (Verificación)"
-                          onClick={() => openExcelModal(rep, cleanId)}
-                          style={{
-                            padding: '5px 9px',
-                            fontSize: '11px',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            color: copiedBadge === `excel_${rep.id}` ? '#10B981' : undefined,
-                            borderColor:
-                              copiedBadge === `excel_${rep.id}`
-                                ? 'rgba(16, 185, 129, 0.45)'
-                                : undefined,
-                          }}
-                        >
-                          {copiedBadge === `excel_${rep.id}` ? (
-                            <Check size={12} />
-                          ) : (
-                            <FileSpreadsheet size={12} />
-                          )}
-                          <span>
-                            {copiedBadge === `excel_${rep.id}` ? 'Copiado ✅' : '📋 Excel'}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          className="gtl-btn-secondary"
-                          title="Copiar reporte para grupo de Teams"
-                          onClick={() => openTeamsModal(rep, cleanId)}
-                          style={{
-                            padding: '5px 9px',
-                            fontSize: '11px',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            color: copiedBadge === `teams_${rep.id}` ? '#10B981' : undefined,
-                            borderColor:
-                              copiedBadge === `teams_${rep.id}`
-                                ? 'rgba(16, 185, 129, 0.45)'
-                                : undefined,
-                          }}
-                        >
-                          {copiedBadge === `teams_${rep.id}` ? (
-                            <Check size={12} />
-                          ) : (
-                            <MessageSquare size={12} />
-                          )}
-                          <span>
-                            {copiedBadge === `teams_${rep.id}` ? 'Copiado ✅' : '💬 Teams'}
-                          </span>
-                        </button>
-                      </>
-                    )}
                   </div>
                 </div>
 

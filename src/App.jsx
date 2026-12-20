@@ -1224,17 +1224,22 @@ export default function App() {
 
   const currentOperatorMeta = useMemo(() => {
     const info = operatorDirectory.get(currentOperatorCode);
+    const code = currentOperatorCode || userProfile?.username || '';
+    let teamLeader = 'Sin asignar';
+    if (userRole === 'admin') {
+      teamLeader = 'ADMINISTRADOR';
+    } else if (userRole === 'tl') {
+      teamLeader = userProfile?.team_leader_name || code || 'TEAM LEADER';
+    } else {
+      teamLeader = userProfile?.team_leader_name || info?.teamLeader || 'Sin asignar';
+    }
     return {
-      code: currentOperatorCode || userProfile?.username || '',
+      code,
       name: info?.operador || userProfile?.username || 'Usuario',
-      teamLeader:
-        userProfile?.team_leader_name ||
-        info?.teamLeader ||
-        defaultTeamLeaderForResults ||
-        'Sin asignar',
+      teamLeader,
       campaign: info?.campaign || 'PERU',
     };
-  }, [operatorDirectory, currentOperatorCode, userProfile, defaultTeamLeaderForResults]);
+  }, [operatorDirectory, currentOperatorCode, userProfile, userRole]);
 
   const loadReportsBadgeCount = async () => {
     if (!supabase || !session?.user?.id) {
@@ -2439,6 +2444,7 @@ export default function App() {
       {showReportModal && (
         <ReportOrderModal
           onClose={() => setShowReportModal(false)}
+          userRole={userRole}
           operatorCode={currentOperatorMeta.code}
           operatorName={currentOperatorMeta.name}
           teamLeader={currentOperatorMeta.teamLeader}
