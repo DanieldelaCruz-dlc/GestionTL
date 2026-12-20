@@ -868,16 +868,9 @@ export default function Planilla({
     return missing;
   };
 
-  const submitSingleRowToGoogleForm = async (row, targetDate) => {
-    const url = buildDirectSubmitUrl(row, targetDate);
-    const popup = window.open(url, '_blank', 'noopener,noreferrer');
-    if (!popup) {
-      throw new Error(
-        'Activa las ventanas emergentes (pop-ups) para gestion-tl.vercel.app en la barra de direcciones y vuelve a intentar.'
-      );
-    }
-
-    const submissionPayload = {
+  const saveSubmissionsToSupabase = async (rows, targetDate) => {
+    const nowIso = new Date().toISOString();
+    const payloads = rows.map((row) => ({
       work_date: targetDate,
       operator_code: row.operatorCode,
       operator_name: row.operador,
@@ -887,24 +880,47 @@ export default function Planilla({
       hours_sent: String(row.hoursSent || '').trim(),
       he_hours: Number(row.heHours) || 0,
       observation: String(row.observation || '').trim(),
-      submitted_at: new Date().toISOString(),
-    };
+      submitted_at: nowIso,
+    }));
 
-    if (supabase) {
+    let savedRows = payloads;
+    if (supabase && payloads.length > 0) {
       const { data, error } = await supabase
         .from('planilla_submissions')
-        .upsert(submissionPayload, { onConflict: 'work_date,operator_code' })
-        .select()
-        .single();
+        .upsert(payloads, { onConflict: 'work_date,operator_code' })
+        .select();
       if (error) {
         console.error('Error guardando planilla_submissions:', error);
-      } else if (data) {
-        setSubmissionsMap((prev) => ({ ...prev, [row.operatorCode]: data }));
-        return;
+      } else if (Array.isArray(data) && data.length > 0) {
+        savedRows = data;
       }
     }
 
-    setSubmissionsMap((prev) => ({ ...prev, [row.operatorCode]: submissionPayload }));
+    setSubmissionsMap((prev) => {
+      const next = { ...prev };
+      savedRows.forEach((item) => {
+        const code = String(item.operator_code || '').trim().toUpperCase();
+        if (code) next[code] = item;
+      });
+      return next;
+    });
+  };
+
+  const submitSingleRowToGoogleForm = async (row, targetDate) => {
+    const url = buildDirectSubmitUrl(row, targetDate);
+    const win = window.open(url, '_blank');
+    if (!win) {
+      throw new Error(
+        'Activa las ventanas emergentes (pop-ups) para gestion-tl.vercel.app en la barra de direcciones y vuelve a intentar.'
+      );
+    }
+    try {
+      win.opener = null;
+    } catch {
+      // Ignorar restricciones cross-origin
+    }
+
+    await saveSubmissionsToSupabase([row], targetDate);
   };
 
   const handleSingleSubmit = async (row) => {
@@ -954,29 +970,40 @@ export default function Planilla({
     }
 
     const total = selectedDailyRows.length;
-    let sentCount = 0;
 
-    try {
-      for (let i = 0; i < total; i++) {
-        const row = selectedDailyRows[i];
-        setSendingProgress(`Enviando ${i + 1} de ${total}...`);
-        await submitSingleRowToGoogleForm(row, workDate);
-        sentCount += 1;
-        if (i < total - 1) {
-          await new Promise((res) => setTimeout(res, 350));
+    // Abrir todas las pestañas de forma síncrona dentro del clic del usuario
+    for (let i = 0; i < total; i++) {
+      const url = buildDirectSubmitUrl(selectedDailyRows[i], workDate);
+      const win = window.open(url, '_blank');
+      if (i === 0 && !win) {
+        setDailyNotice({
+          type: 'error',
+          text: 'Activa las ventanas emergentes (pop-ups) para gestion-tl.vercel.app en la barra de direcciones y vuelve a intentar.',
+        });
+        return;
+      }
+      if (win) {
+        try {
+          win.opener = null;
+        } catch {
+          // Ignorar restricciones cross-origin
         }
       }
+    }
 
+    setSendingProgress(`Guardando ${total} registros...`);
+    try {
+      await saveSubmissionsToSupabase(selectedDailyRows, workDate);
       setDailyNotice({
         type: 'success',
-        text: `Se enviaron ${sentCount} registros al formulario de RRHH y se respaldaron en Supabase.`,
+        text: `Se enviaron ${total} registros al formulario de RRHH y se respaldaron en Supabase.`,
       });
       setSelectedCodes({});
     } catch (err) {
       console.error('Error en envío masivo de Planilla:', err);
       setDailyNotice({
         type: 'error',
-        text: err?.message || 'Ocurrió un error durante el envío masivo.',
+        text: err?.message || 'Ocurrió un error al respaldar los envíos en Supabase.',
       });
     } finally {
       setSendingProgress('');
