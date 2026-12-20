@@ -1046,6 +1046,9 @@ export default function App() {
       const priceUsd = finalPriceLocal > 0 ? finalPriceLocal / rate : 0;
 
       const orderNumber = getRowValue(row, ['Number', 'Index by partner', 'Orden', 'ID']);
+      const indexByPartner = String(
+        getRowValue(row, ['Index by partner', 'INDEX', 'Index']) || ''
+      ).trim();
       const dateCrm = getRowValue(row, ['Date of creation in CRM', 'Date', 'Fecha']);
       const products = getRowValue(row, ['Products', 'Product lead', 'Producto']);
       const comment = String(getRowValue(row, ['Comment', 'Comentario', 'Comentarios', 'Observacion']) || '').trim();
@@ -1065,6 +1068,7 @@ export default function App() {
         finalPriceLocal,
         priceUsd,
         orderNumber,
+        indexByPartner,
         dateCrm,
         products,
         comment,
@@ -2372,6 +2376,7 @@ export default function App() {
             currentOperatorName={currentOperatorMeta.name}
             defaultTeamLeader={defaultTeamLeaderForResults}
             teamLeadersList={allTeamLeadersList}
+            operatorDirectoryList={allOperatorsDirectoryList}
             onOpenReportModal={() => openReportOrderModal()}
             onReportsChanged={loadReportsBadgeCount}
             realtimeRefreshKey={reportsRealtimeKey}

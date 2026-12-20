@@ -11,6 +11,10 @@ import {
   MessageSquare,
   Send,
   AlertCircle,
+  FileSpreadsheet,
+  Copy,
+  Check,
+  X,
 } from 'lucide-react';
 import { supabase } from '../utils/supabaseClient';
 import OrderIdButton from '../components/OrderIdButton';
@@ -46,6 +50,78 @@ const STATUS_STYLE_MAP = {
 
 const QUICK_CHIPS = ['LISTO', 'Todo gud', 'Reportado a verificación'];
 const TL_RESPONSE_STATUSES = ['EVALUADO', 'CORREGIDO', 'NO ASUMIR', 'ASUMIR'];
+const TEAMS_QUICK_CHIPS = [
+  'Recall con informacion',
+  'Recall',
+  'Trash en recall',
+  'Orden especial no enviada a trash',
+  'No asume fuera de turno',
+];
+
+function getPeruDDMMYYYY() {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Lima',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    const [y, m, d] = parts.split('-');
+    if (y && m && d) return `${d}-${m}-${y}`;
+  } catch {
+    // Fallback local
+  }
+  const now = new Date();
+  return `${String(now.getDate()).padStart(2, '0')}-${String(now.getMonth() + 1).padStart(2, '0')}-${now.getFullYear()}`;
+}
+
+function getPeruIsoOffset(offsetDays = 0) {
+  const target = new Date(Date.now() + offsetDays * 86400 * 1000);
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Lima',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(target);
+  } catch {
+    const y = target.getFullYear();
+    const m = String(target.getMonth() + 1).padStart(2, '0');
+    const d = String(target.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+}
+
+function formatPeruIsoDate(isoInput) {
+  if (!isoInput) return '';
+  const dt = new Date(isoInput);
+  if (isNaN(dt.getTime())) return '';
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Lima',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(dt);
+  } catch {
+    return '';
+  }
+}
+
+const SHORT_MONTHS_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+function formatShortDateLabel(isoDate) {
+  const parts = String(isoDate || '').split('-').map((n) => parseInt(n, 10));
+  if (parts.length !== 3 || parts.some((n) => isNaN(n))) return isoDate;
+  const [, m, d] = parts;
+  return `${d} ${SHORT_MONTHS_ES[m - 1] || ''}`.trim();
+}
+
+function extractOperatorFromText(text) {
+  const str = String(text || '').toUpperCase();
+  const match = str.match(/\b(?:PEROP1AM|COLOP1AM|CO-OPERATOR|VE-OPERATOR|PERHR1AM|[A-Z]{2,6}OP[A-Z0-9]*)[A-Z0-9-]*-\d+\b/);
+  return match ? match[0] : '';
+}
 
 function formatDateTimePE(isoStr) {
   if (!isoStr) return '-';
@@ -74,11 +150,26 @@ export default function Reportes({
   currentOperatorName = '',
   defaultTeamLeader = 'Todos',
   teamLeadersList = [],
+  operatorDirectoryList = [],
   onOpenReportModal,
   onReportsChanged,
   realtimeRefreshKey = 0,
 }) {
   const isManager = userRole === 'admin' || userRole === 'tl';
+
+  const operatorDirectoryMap = useMemo(() => {
+    const map = new Map();
+    operatorDirectoryList.forEach((op) => {
+      const code = String(op.usuario || '').trim().toUpperCase();
+      if (code) {
+        map.set(code, {
+          teamLeader: op.teamLeader || 'Sin asignar',
+          operador: op.operador || code,
+        });
+      }
+    });
+    return map;
+  }, [operatorDirectoryList]);
 
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -95,12 +186,86 @@ export default function Reportes({
   );
   const [selectedCampaign, setSelectedCampaign] = useState('Todas');
   const [selectedType, setSelectedType] = useState('Todos');
+  const [datePreset, setDatePreset] = useState('all'); // 'all' | 'today' | 'yesterday' | '7days' | 'custom'
+  const [customDate, setCustomDate] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const userChangedTLRef = useRef(false);
+  const dateInputRef = useRef(null);
 
   // Estado de respuesta rápida por fila (report.id -> { status, response })
   const [drafts, setDrafts] = useState({});
   const [savingId, setSavingId] = useState('');
+
+  // Mini-modales de copiado rápido (Solo Admin / TL)
+  const [excelModalData, setExcelModalData] = useState(null);
+  const [teamsModalData, setTeamsModalData] = useState(null);
+  const [copiedBadge, setCopiedBadge] = useState('');
+
+  const openExcelModal = (rep, cleanId) => {
+    setExcelModalData({
+      reportId: rep.id,
+      id: cleanId,
+      index: String(rep.index_id || rep.index || '').trim(),
+      fecha: getPeruDDMMYYYY(),
+      motivo: 'Error del op',
+      correccion: String(rep.operator_comment || '').trim(),
+    });
+  };
+
+  const handleCopyExcelRow = async (e) => {
+    e.preventDefault();
+    if (!excelModalData) return;
+    const { reportId, id, index, fecha, motivo, correccion } = excelModalData;
+    const line = `${id}\t${index}\t${fecha}\t${motivo}\t${correccion}`;
+    try {
+      await navigator.clipboard.writeText(line);
+      setCopiedBadge(`excel_${reportId}`);
+      setTimeout(() => setCopiedBadge(''), 1800);
+      setExcelModalData(null);
+    } catch (err) {
+      console.error('Error copiando fila para Excel:', err);
+    }
+  };
+
+  const openTeamsModal = (rep, cleanId) => {
+    const draft = getDraft(rep);
+    const opFromResponse =
+      extractOperatorFromText(draft.response) ||
+      extractOperatorFromText(rep.tl_response);
+    setTeamsModalData({
+      reportId: rep.id,
+      orderId: cleanId,
+      operatorCode: opFromResponse || String(rep.operator_code || '').trim(),
+      motivo: String(rep.operator_comment || '').trim(),
+      includeTl: false,
+    });
+  };
+
+  const teamsModalLookup = useMemo(() => {
+    if (!teamsModalData) return null;
+    const code = String(teamsModalData.operatorCode || '').trim().toUpperCase();
+    if (!code) return null;
+    return operatorDirectoryMap.get(code) || null;
+  }, [teamsModalData, operatorDirectoryMap]);
+
+  const handleCopyTeamsText = async (e) => {
+    e.preventDefault();
+    if (!teamsModalData) return;
+    const { reportId, orderId, operatorCode, motivo, includeTl } = teamsModalData;
+    const baseText = `${orderId} / ${operatorCode} / ${motivo}`;
+    const text =
+      includeTl && teamsModalLookup?.teamLeader
+        ? `${teamsModalLookup.teamLeader} / ${baseText}`
+        : baseText;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedBadge(`teams_${reportId}`);
+      setTimeout(() => setCopiedBadge(''), 1800);
+      setTeamsModalData(null);
+    } catch (err) {
+      console.error('Error copiando texto para Teams:', err);
+    }
+  };
 
   useEffect(() => {
     if (userRole === 'tl' && !userChangedTLRef.current && defaultTeamLeader) {
@@ -258,6 +423,9 @@ export default function Reportes({
   const managerBaseReports = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const tlTarget = normalizeCmp(selectedTL);
+    const todayPeru = getPeruIsoOffset(0);
+    const yesterdayPeru = getPeruIsoOffset(-1);
+    const sevenDaysAgoPeru = getPeruIsoOffset(-7);
 
     return reports.filter((r) => {
       if (selectedTL !== 'Todos' && normalizeCmp(r.team_leader) !== tlTarget) {
@@ -269,6 +437,14 @@ export default function Reportes({
       if (selectedType !== 'Todos' && r.report_type !== selectedType) {
         return false;
       }
+      if (datePreset !== 'all') {
+        const reportDatePeru = formatPeruIsoDate(r.created_at);
+        if (!reportDatePeru) return false;
+        if (datePreset === 'today' && reportDatePeru !== todayPeru) return false;
+        if (datePreset === 'yesterday' && reportDatePeru !== yesterdayPeru) return false;
+        if (datePreset === '7days' && reportDatePeru < sevenDaysAgoPeru) return false;
+        if (datePreset === 'custom' && customDate && reportDatePeru !== customDate) return false;
+      }
       if (q) {
         const matchOrder = String(r.order_id || '').toLowerCase().includes(q);
         const matchOp = String(r.operator_name || '').toLowerCase().includes(q);
@@ -278,7 +454,7 @@ export default function Reportes({
       }
       return true;
     });
-  }, [reports, selectedTL, selectedCampaign, selectedType, searchQuery]);
+  }, [reports, selectedTL, selectedCampaign, selectedType, datePreset, customDate, searchQuery]);
 
   const pendingCount = useMemo(
     () => managerBaseReports.filter((r) => r.status === 'PENDIENTE').length,
@@ -585,6 +761,73 @@ export default function Reportes({
             ))}
           </select>
 
+          <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', position: 'relative' }}>
+            {[
+              { id: 'all', label: 'Todas' },
+              { id: 'today', label: 'Hoy' },
+              { id: 'yesterday', label: 'Ayer' },
+              { id: '7days', label: '7 días' },
+            ].map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`gtl-btn-secondary ${datePreset === p.id ? 'active' : ''}`}
+                onClick={() => setDatePreset(p.id)}
+                style={{ borderRadius: '999px', padding: '5px 12px', fontSize: '12px', fontWeight: 700 }}
+              >
+                {p.label}
+              </button>
+            ))}
+
+            <button
+              type="button"
+              className={`gtl-btn-secondary ${datePreset === 'custom' && customDate ? 'active' : ''}`}
+              onClick={() => {
+                if (dateInputRef.current?.showPicker) {
+                  dateInputRef.current.showPicker();
+                } else {
+                  dateInputRef.current?.click();
+                }
+              }}
+              style={{ borderRadius: '999px', padding: '5px 12px', fontSize: '12px', fontWeight: 700 }}
+              title="Elegir una fecha específica"
+            >
+              {datePreset === 'custom' && customDate
+                ? `📅 ${formatShortDateLabel(customDate)}`
+                : '📅 Fecha'}
+            </button>
+
+            {datePreset === 'custom' && customDate && (
+              <button
+                type="button"
+                className="gtl-btn-secondary"
+                onClick={() => {
+                  setDatePreset('all');
+                  setCustomDate('');
+                }}
+                title="Volver a Todas las fechas"
+                style={{ borderRadius: '999px', padding: '5px 9px', fontSize: '12px', fontWeight: 700 }}
+              >
+                ✕
+              </button>
+            )}
+
+            <input
+              ref={dateInputRef}
+              type="date"
+              value={customDate}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val) {
+                  setCustomDate(val);
+                  setDatePreset('custom');
+                }
+              }}
+              style={{ position: 'absolute', opacity: 0, width: 0, height: 0, pointerEvents: 'none' }}
+              tabIndex={-1}
+            />
+          </div>
+
           <div className="gtl-input-icon-wrap" style={{ flex: '1 1 220px', maxWidth: '300px' }}>
             <Search size={14} className="gtl-input-icon" />
             <input
@@ -740,6 +983,65 @@ export default function Reportes({
                       <Headphones size={12} />
                       <span>Audio</span>
                     </a>
+                    {isManager && (
+                      <>
+                        <button
+                          type="button"
+                          className="gtl-btn-secondary"
+                          title="Copiar para Excel de Correcciones (Verificación)"
+                          onClick={() => openExcelModal(rep, cleanId)}
+                          style={{
+                            padding: '5px 9px',
+                            fontSize: '11px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            color: copiedBadge === `excel_${rep.id}` ? '#10B981' : undefined,
+                            borderColor:
+                              copiedBadge === `excel_${rep.id}`
+                                ? 'rgba(16, 185, 129, 0.45)'
+                                : undefined,
+                          }}
+                        >
+                          {copiedBadge === `excel_${rep.id}` ? (
+                            <Check size={12} />
+                          ) : (
+                            <FileSpreadsheet size={12} />
+                          )}
+                          <span>
+                            {copiedBadge === `excel_${rep.id}` ? 'Copiado ✅' : '📋 Excel'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className="gtl-btn-secondary"
+                          title="Copiar reporte para grupo de Teams"
+                          onClick={() => openTeamsModal(rep, cleanId)}
+                          style={{
+                            padding: '5px 9px',
+                            fontSize: '11px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            color: copiedBadge === `teams_${rep.id}` ? '#10B981' : undefined,
+                            borderColor:
+                              copiedBadge === `teams_${rep.id}`
+                                ? 'rgba(16, 185, 129, 0.45)'
+                                : undefined,
+                          }}
+                        >
+                          {copiedBadge === `teams_${rep.id}` ? (
+                            <Check size={12} />
+                          ) : (
+                            <MessageSquare size={12} />
+                          )}
+                          <span>
+                            {copiedBadge === `teams_${rep.id}` ? 'Copiado ✅' : '💬 Teams'}
+                          </span>
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -837,6 +1139,298 @@ export default function Reportes({
           })
         )}
       </div>
+
+      {/* MINI-MODAL EXCEL (CORRECCIONES VERIFICACIÓN) */}
+      {isManager && excelModalData && (
+        <div
+          className="gtl-modal-overlay"
+          onClick={() => setExcelModalData(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(2, 6, 23, 0.65)',
+            backdropFilter: 'blur(6px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1200,
+            padding: '16px',
+          }}
+        >
+          <form
+            className="gtl-card"
+            onSubmit={handleCopyExcelRow}
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: '100%', maxWidth: '460px', marginBottom: 0 }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <strong style={{ fontSize: '15px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                <FileSpreadsheet size={16} color="var(--accent-Warm)" />
+                <span>Copiar para Excel (Correcciones CC Perú)</span>
+              </strong>
+              <button
+                type="button"
+                className="gtl-btn-secondary"
+                onClick={() => setExcelModalData(null)}
+                style={{ padding: '4px 6px' }}
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                  ID
+                </label>
+                <input
+                  type="text"
+                  className="gtl-input"
+                  value={excelModalData.id}
+                  onChange={(e) => setExcelModalData((prev) => ({ ...prev, id: e.target.value }))}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                  INDEX
+                </label>
+                <input
+                  type="text"
+                  className="gtl-input"
+                  placeholder="Opcional..."
+                  value={excelModalData.index}
+                  onChange={(e) => setExcelModalData((prev) => ({ ...prev, index: e.target.value }))}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                  FECHA (DD-MM-YYYY)
+                </label>
+                <input
+                  type="text"
+                  className="gtl-input"
+                  value={excelModalData.fecha}
+                  onChange={(e) => setExcelModalData((prev) => ({ ...prev, fecha: e.target.value }))}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                  ERROR / MOTIVO DE CORRECCIÓN
+                </label>
+                <select
+                  className="gtl-select"
+                  value={excelModalData.motivo}
+                  onChange={(e) => setExcelModalData((prev) => ({ ...prev, motivo: e.target.value }))}
+                >
+                  <option value="Error del op">Error del op</option>
+                  <option value="Tomar en cuenta">Tomar en cuenta</option>
+                </select>
+              </div>
+            </div>
+
+            <div style={{ marginBottom: '14px' }}>
+              <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                CORRECCIÓN
+              </label>
+              <input
+                type="text"
+                className="gtl-input"
+                autoFocus
+                placeholder="Detalle de corrección..."
+                value={excelModalData.correccion}
+                onChange={(e) => setExcelModalData((prev) => ({ ...prev, correccion: e.target.value }))}
+              />
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              <button
+                type="button"
+                className="gtl-btn-secondary"
+                onClick={() => setExcelModalData(null)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="gtl-btn-primary"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+              >
+                <Copy size={14} />
+                <span>Copiar para Excel</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MINI-MODAL TEAMS */}
+      {isManager && teamsModalData && (
+        <div
+          className="gtl-modal-overlay"
+          onClick={() => setTeamsModalData(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(2, 6, 23, 0.65)',
+            backdropFilter: 'blur(6px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1200,
+            padding: '16px',
+          }}
+        >
+          <form
+            className="gtl-card"
+            onSubmit={handleCopyTeamsText}
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: '100%', maxWidth: '480px', marginBottom: 0 }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <strong style={{ fontSize: '15px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                <MessageSquare size={16} color="var(--accent-Warm)" />
+                <span>Copiar Reporte para Teams</span>
+              </strong>
+              <button
+                type="button"
+                className="gtl-btn-secondary"
+                onClick={() => setTeamsModalData(null)}
+                style={{ padding: '4px 6px' }}
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div
+              style={{
+                fontSize: '12px',
+                fontFamily: 'monospace',
+                padding: '8px 10px',
+                borderRadius: '8px',
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-color)',
+                marginBottom: '10px',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              {teamsModalData.includeTl && teamsModalLookup?.teamLeader
+                ? `${teamsModalLookup.teamLeader} / `
+                : ''}
+              {teamsModalData.orderId} / {teamsModalData.operatorCode} / {teamsModalData.motivo || '...'}
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
+              {TEAMS_QUICK_CHIPS.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  className={`gtl-btn-secondary ${teamsModalData.motivo === chip ? 'active' : ''}`}
+                  onClick={() => setTeamsModalData((prev) => ({ ...prev, motivo: chip }))}
+                  style={{ padding: '4px 10px', fontSize: '11px', borderRadius: '999px' }}
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ marginBottom: '10px' }}>
+              <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                OPERADOR RESPONSABLE
+              </label>
+              <input
+                type="text"
+                className="gtl-input"
+                placeholder="Ej. PEROP1AM-39747"
+                value={teamsModalData.operatorCode}
+                onChange={(e) => setTeamsModalData((prev) => ({ ...prev, operatorCode: e.target.value.toUpperCase() }))}
+                style={{ fontFamily: 'monospace', fontWeight: 700 }}
+              />
+              <div style={{ marginTop: '6px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                {teamsModalLookup ? (
+                  <span
+                    className="gtl-badge"
+                    style={{
+                      background: 'var(--accent-Warm-soft)',
+                      color: 'var(--accent-Warm)',
+                      fontSize: '11px',
+                      padding: '4px 9px',
+                      fontWeight: 700,
+                    }}
+                  >
+                    👑 TL (BD2): {teamsModalLookup.teamLeader} • {teamsModalLookup.operador}
+                  </span>
+                ) : (
+                  <span
+                    className="gtl-badge gtl-badge-amber"
+                    style={{ fontSize: '11px', padding: '4px 9px', fontWeight: 700 }}
+                  >
+                    ⚠️ No encontrado en BD2
+                  </span>
+                )}
+
+                <label
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    color: 'var(--text-secondary)',
+                    cursor: teamsModalLookup?.teamLeader ? 'pointer' : 'not-allowed',
+                    opacity: teamsModalLookup?.teamLeader ? 1 : 0.5,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={Boolean(teamsModalData.includeTl)}
+                    disabled={!teamsModalLookup?.teamLeader}
+                    onChange={(e) =>
+                      setTeamsModalData((prev) => ({ ...prev, includeTl: e.target.checked }))
+                    }
+                    style={{ width: '14px', height: '14px' }}
+                  />
+                  <span>Incluir TL en el texto copiado</span>
+                </label>
+              </div>
+            </div>
+
+            <div style={{ marginBottom: '14px' }}>
+              <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                MOTIVO / DETALLE
+              </label>
+              <input
+                type="text"
+                className="gtl-input"
+                autoFocus
+                placeholder="Ej. Recall con informacion"
+                value={teamsModalData.motivo}
+                onChange={(e) => setTeamsModalData((prev) => ({ ...prev, motivo: e.target.value }))}
+              />
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              <button
+                type="button"
+                className="gtl-btn-secondary"
+                onClick={() => setTeamsModalData(null)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="gtl-btn-primary"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+              >
+                <Copy size={14} />
+                <span>Copiar para Teams</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </>
   );
 }
