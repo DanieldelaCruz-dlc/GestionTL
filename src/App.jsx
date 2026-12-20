@@ -705,6 +705,13 @@ export default function App() {
   const [loadingSheets, setLoadingSheets] = useState(false);
   const [sheetsSyncError, setSheetsSyncError] = useState('');
   const [statusMessage, setStatusMessage] = useState({ type: '', text: '' });
+  const [lastSyncTime, setLastSyncTime] = useState(
+    () => localStorage.getItem('gestiontl_last_sync_time') || ''
+  );
+  const lastSyncTimeRef = useRef(lastSyncTime);
+  lastSyncTimeRef.current = lastSyncTime;
+  const bd3DataRef = useRef(bd3Data);
+  bd3DataRef.current = bd3Data;
 
   const [countryRates, setCountryRates] = useState(() => {
     const saved = localStorage.getItem('gestiontl_rates');
@@ -762,7 +769,15 @@ export default function App() {
         }
       };
 
-      const [bd1Res, bd2Res, bd3Res, fallosRes, paramsRes, planillaRes] = await Promise.allSettled([
+      const fetchMetaTask = async () => {
+        try {
+          return await fetchGoogleSheetRawMatrix(targetSheetUrl, 'Meta');
+        } catch {
+          return [];
+        }
+      };
+
+      const [bd1Res, bd2Res, bd3Res, fallosRes, paramsRes, planillaRes, metaRes] = await Promise.allSettled([
         fetchBd1Task(),
         fetchGoogleSheet(targetSheetUrl, bd2SheetName),
         fetchGoogleSheetRawMatrix(targetSheetUrl, bd3SheetName).then((raw) =>
@@ -777,6 +792,7 @@ export default function App() {
         fetchGoogleSheetRawMatrix(targetSheetUrl, 'Planilla').then((raw) =>
           parsePlanillaSheetMatrix(raw)
         ),
+        fetchMetaTask(),
       ]);
 
       const rowsBd1 = bd1Res.status === 'fulfilled' ? bd1Res.value : [];
@@ -785,6 +801,7 @@ export default function App() {
       const rowsFallos = fallosRes.status === 'fulfilled' ? fallosRes.value : [];
       const rowsParams = paramsRes.status === 'fulfilled' ? paramsRes.value : [];
       const rowsPlanilla = planillaRes.status === 'fulfilled' ? planillaRes.value : [];
+      const metaRows = metaRes.status === 'fulfilled' ? metaRes.value : [];
 
       const syncErrors = [];
       if (bd1Res.status === 'rejected') {
@@ -849,11 +866,24 @@ export default function App() {
         if (!silent) {
           setStatusMessage({ type: 'error', text: errMsg });
         }
-      } else if (!silent) {
-        setStatusMessage({
-          type: 'success',
-          text: `Sincronización exitosa: ${rowsBd1.length} BD1, ${rowsBd2.length} BD2, ${rowsBd3.length} BD3, ${rowsFallos.length} fallos y ${rowsParams.length} parámetros.`,
-        });
+      } else {
+        const metaTime = String(metaRows?.[0]?.[0] ?? '').trim();
+        const fallbackLocalTime = new Intl.DateTimeFormat('es-PE', {
+          timeZone: 'America/Lima',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        }).format(new Date());
+        const resolvedTime = metaTime || fallbackLocalTime;
+        setLastSyncTime(resolvedTime);
+        localStorage.setItem('gestiontl_last_sync_time', resolvedTime);
+
+        if (!silent) {
+          setStatusMessage({
+            type: 'success',
+            text: `Sincronización exitosa: ${rowsBd1.length} BD1, ${rowsBd2.length} BD2, ${rowsBd3.length} BD3, ${rowsFallos.length} fallos y ${rowsParams.length} parámetros.`,
+          });
+        }
       }
     } catch (error) {
       const msg = error?.message || 'Error al conectar con Google Sheets.';
@@ -875,6 +905,43 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session]);
+
+  // Auto-detección cada 60s de cambios en Meta!A1 para actualizar BD3_Resultados en tiempo real
+  useEffect(() => {
+    if (!session) return;
+
+    const intervalId = setInterval(async () => {
+      try {
+        const targetSheetUrl = sheetUrl.trim() || DEFAULT_SHEET_URL;
+        const metaRows = await fetchGoogleSheetRawMatrix(targetSheetUrl, 'Meta');
+        const metaTime = String(metaRows?.[0]?.[0] ?? '').trim();
+        if (!metaTime || metaTime === lastSyncTimeRef.current) return;
+
+        setLastSyncTime(metaTime);
+        localStorage.setItem('gestiontl_last_sync_time', metaTime);
+
+        const rawBd3 = await fetchGoogleSheetRawMatrix(targetSheetUrl, bd3SheetName);
+        const rowsBd3 = parseBd3ResultsMatrix(rawBd3);
+        if (rowsBd3.length > 0) {
+          const currentBd3 = bd3DataRef.current || [];
+          if (currentBd3.length > 0) {
+            const prevSnap = buildBd3Snapshot(currentBd3);
+            const nextSnap = buildBd3Snapshot(rowsBd3);
+            if (JSON.stringify(prevSnap) !== JSON.stringify(nextSnap)) {
+              setPrevBd3Map(prevSnap);
+              localStorage.setItem('gestiontl_prev_bd3', JSON.stringify(prevSnap));
+            }
+          }
+          setBd3Data(rowsBd3);
+          localStorage.setItem('gestiontl_cache_bd3', JSON.stringify(rowsBd3));
+        }
+      } catch {
+        // Polling silencioso: ignorar fallos temporales
+      }
+    }, 60000);
+
+    return () => clearInterval(intervalId);
+  }, [session, sheetUrl, bd3SheetName]);
 
   const handleFileUpload = async (e, type) => {
     const file = e.target.files?.[0];
@@ -2323,6 +2390,7 @@ export default function App() {
             currentOperatorCode={currentOperatorCode}
             userRole={userRole}
             resetTrigger={resultsResetTrigger}
+            lastSyncTime={lastSyncTime}
             onReportOrder={openReportOrderModal}
           />
         )}
@@ -2370,6 +2438,7 @@ export default function App() {
             currentOperatorCode={currentOperatorCode}
             userRole={userRole}
             resetTrigger={resultsResetTrigger}
+            lastSyncTime={lastSyncTime}
             onReportOrder={openReportOrderModal}
           />
         )}

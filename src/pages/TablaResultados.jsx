@@ -86,6 +86,7 @@ export default function TablaResultados({
   currentOperatorCode = '',
   userRole = 'admin',
   resetTrigger = 0,
+  lastSyncTime = '',
   onReportOrder,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -399,8 +400,8 @@ export default function TablaResultados({
       ventas > 0 && weightedCheckSum > 0
         ? weightedCheckSum / ventas
         : checkCount > 0
-        ? simpleCheckSum / checkCount
-        : 0;
+          ? simpleCheckSum / checkCount
+          : 0;
 
     const compliancePct = meta > 0 ? (ventas / meta) * 100 : 0;
     const totalManaged = ventas + reject + trash;
@@ -564,7 +565,7 @@ export default function TablaResultados({
           <div className="gtl-kpi-value" style={{ color: 'var(--accent-Warm)' }}>
             ${totals.avgCheck.toFixed(2)}
           </div>
-          <div className="gtl-kpi-sub">Ticket promedio (USD)</div>
+          <div className="gtl-kpi-sub">Check promedio (USD)</div>
         </div>
 
         <div className="gtl-kpi-card">
@@ -593,6 +594,20 @@ export default function TablaResultados({
             {totals.trash}
           </div>
           <div className="gtl-kpi-sub">Órdenes descartadas</div>
+        </div>
+
+        <div className="gtl-kpi-card">
+          <div
+            className="gtl-kpi-label"
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+          >
+            <Clock size={14} color="var(--accent-Warm)" />
+            <span>Tabla actualizada:</span>
+          </div>
+          <div className="gtl-kpi-value" style={{ color: 'var(--accent-Warm)', fontFamily: 'monospace' }}>
+            {lastSyncTime || '--:--'}
+          </div>
+          <div className="gtl-kpi-sub">Hora Peruana</div>
         </div>
       </div>
 
@@ -785,101 +800,523 @@ export default function TablaResultados({
                       <th style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSortClick('ventas')}>
                         Ventas{renderSortArrow('ventas')}
                       </th>
-                  <th style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSortClick('approvePct')}>
-                    % Approve{renderSortArrow('approvePct')}
-                  </th>
-                  <th style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSortClick('meta')}>
-                    Meta{renderSortArrow('meta')}
-                  </th>
-                  <th style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSortClick('timeSeconds')}>
-                    Time{renderSortArrow('timeSeconds')}
-                  </th>
-                  <th style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSortClick('reject')}>
-                    Reject{renderSortArrow('reject')}
-                  </th>
-                  <th style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSortClick('trash')}>
-                    Trash{renderSortArrow('trash')}
-                  </th>
-                  <th style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSortClick('check')}>
-                    Check (USD){renderSortArrow('check')}
-                  </th>
-                  <th style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSortClick('saveSeconds')}>
-                    Save{renderSortArrow('saveSeconds')}
-                  </th>
-                  <th style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSortClick('remainingSeconds')}>
-                    Tiempo Restante{renderSortArrow('remainingSeconds')}
-                  </th>
-                  <th style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSortClick('extraMinutes')}>
-                    Tiempo Adicional{renderSortArrow('extraMinutes')}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {sortedRows.map((row, idx) => {
-                  const hasSaveTime = hasRecordedTime(row.save);
-                  const diffVsGrupo = row.approvePct - totals.groupAvgApprovePct;
+                      <th style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSortClick('approvePct')}>
+                        % Approve{renderSortArrow('approvePct')}
+                      </th>
+                      <th style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSortClick('meta')}>
+                        Meta{renderSortArrow('meta')}
+                      </th>
+                      <th style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSortClick('timeSeconds')}>
+                        Time{renderSortArrow('timeSeconds')}
+                      </th>
+                      <th style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSortClick('reject')}>
+                        Reject{renderSortArrow('reject')}
+                      </th>
+                      <th style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSortClick('trash')}>
+                        Trash{renderSortArrow('trash')}
+                      </th>
+                      <th style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSortClick('check')}>
+                        Check (USD){renderSortArrow('check')}
+                      </th>
+                      <th style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSortClick('saveSeconds')}>
+                        Save{renderSortArrow('saveSeconds')}
+                      </th>
+                      <th style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSortClick('remainingSeconds')}>
+                        Tiempo Restante{renderSortArrow('remainingSeconds')}
+                      </th>
+                      <th style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => handleSortClick('extraMinutes')}>
+                        Tiempo Adicional{renderSortArrow('extraMinutes')}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sortedRows.map((row, idx) => {
+                      const hasSaveTime = hasRecordedTime(row.save);
+                      const diffVsGrupo = row.approvePct - totals.groupAvgApprovePct;
 
-                  const prevEntry = prevBd3Map?.[row.codeUpper];
-                  const hasPrev = prevEntry && typeof prevEntry.approvePct === 'number';
-                  const deltaTrend = hasPrev ? row.approvePct - prevEntry.approvePct : 0;
-                  const trendTooltip = hasPrev
-                    ? `Antes: ${prevEntry.approvePct.toFixed(1)}% → Ahora: ${row.approvePct.toFixed(1)}% (${
-                        deltaTrend >= 0 ? '+' : ''
-                      }${deltaTrend.toFixed(1)}%)`
-                    : '';
+                      const prevEntry = prevBd3Map?.[row.codeUpper];
+                      const hasPrev = prevEntry && typeof prevEntry.approvePct === 'number';
+                      const deltaTrend = hasPrev ? row.approvePct - prevEntry.approvePct : 0;
+                      const trendTooltip = hasPrev
+                        ? `Antes: ${prevEntry.approvePct.toFixed(1)}% → Ahora: ${row.approvePct.toFixed(1)}% (${deltaTrend >= 0 ? '+' : ''
+                        }${deltaTrend.toFixed(1)}%)`
+                        : '';
 
-                  const goalBadge = getGoalBadgeClass(row.ventas, row.meta, row.faltante);
-                  const approveSmartBadge = getApproveSmartBadgeClass(row.approvePct, diffVsGrupo);
-                  const rejectAlert = row.reject >= 5;
+                      const goalBadge = getGoalBadgeClass(row.ventas, row.meta, row.faltante);
+                      const approveSmartBadge = getApproveSmartBadgeClass(row.approvePct, diffVsGrupo);
+                      const rejectAlert = row.reject >= 5;
 
-                  const isOwnRow =
-                    userRole === 'operador' &&
-                    currentOperatorCode &&
-                    row.codeUpper === String(currentOperatorCode).toUpperCase();
+                      const isOwnRow =
+                        userRole === 'operador' &&
+                        currentOperatorCode &&
+                        row.codeUpper === String(currentOperatorCode).toUpperCase();
 
-                  return (
-                    <tr
-                      key={`${row.usuario || 'row'}_${idx}`}
-                      className={canInspectOrders ? 'clickable-row' : undefined}
-                      onClick={
-                        canInspectOrders
-                          ? () => {
-                              setSelectedOperatorRow(row);
-                              window.scrollTo({ top: 0, behavior: 'smooth' });
-                            }
-                          : undefined
-                      }
-                      title={
-                        canInspectOrders
-                          ? `Ver órdenes de ${row.operador || row.usuario}`
-                          : undefined
-                      }
-                      style={{
-                        ...(isOwnRow
-                          ? {
-                              background: 'rgba(6, 182, 212, 0.12)',
-                              boxShadow: 'inset 3px 0 0 var(--accent-Warm)',
-                            }
-                          : {}),
-                        cursor: canInspectOrders ? 'pointer' : 'default',
-                      }}
-                    >
-                      {/* 1. ASESOR + CAMPAÑA + CÓDIGO FUSIONADOS */}
-                      <td style={{ fontWeight: 700, textAlign: 'left', minWidth: '220px', whiteSpace: 'nowrap' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <span
-                            style={
-                              canInspectOrders
-                                ? {
-                                    textDecoration: 'underline',
-                                    textDecorationColor: 'var(--accent-Warm)',
-                                    textUnderlineOffset: '3px',
-                                  }
-                                : undefined
+                      return (
+                        <tr
+                          key={`${row.usuario || 'row'}_${idx}`}
+                          className={canInspectOrders ? 'clickable-row' : undefined}
+                          onClick={
+                            canInspectOrders
+                              ? () => {
+                                setSelectedOperatorRow(row);
+                                window.scrollTo({ top: 0, behavior: 'smooth' });
+                              }
+                              : undefined
+                          }
+                          title={
+                            canInspectOrders
+                              ? `Ver órdenes de ${row.operador || row.usuario}`
+                              : undefined
+                          }
+                          style={{
+                            ...(isOwnRow
+                              ? {
+                                background: 'rgba(6, 182, 212, 0.12)',
+                                boxShadow: 'inset 3px 0 0 var(--accent-Warm)',
+                              }
+                              : {}),
+                            cursor: canInspectOrders ? 'pointer' : 'default',
+                          }}
+                        >
+                          {/* 1. ASESOR + CAMPAÑA + CÓDIGO FUSIONADOS */}
+                          <td style={{ fontWeight: 700, textAlign: 'left', minWidth: '220px', whiteSpace: 'nowrap' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <span
+                                style={
+                                  canInspectOrders
+                                    ? {
+                                      textDecoration: 'underline',
+                                      textDecorationColor: 'var(--accent-Warm)',
+                                      textUnderlineOffset: '3px',
+                                    }
+                                    : undefined
+                                }
+                              >
+                                {row.operador || row.usuario || '-'}
+                              </span>
+                              {isOwnRow && (
+                                <span
+                                  style={{
+                                    fontSize: '10px',
+                                    fontWeight: 800,
+                                    padding: '1px 6px',
+                                    borderRadius: '999px',
+                                    background: 'var(--accent-Warm)',
+                                    color: '#06121F',
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  TÚ
+                                </span>
+                              )}
+                            </div>
+                            <div
+                              style={{
+                                fontSize: '11px',
+                                color: isOwnRow ? 'var(--accent-Warm)' : 'var(--text-secondary)',
+                                fontWeight: 600,
+                                marginTop: '3px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '5px',
+                                flexWrap: 'wrap',
+                              }}
+                            >
+                              <span>
+                                {row.campana ? `${getFlag(row.campana)} ${row.campana} • ` : ''}
+                                <span style={{ fontFamily: 'monospace' }}>{row.usuario || '-'}</span>
+                              </span>
+                              {selectedTL === 'Todos' &&
+                                row.teamLeader &&
+                                row.teamLeader !== 'Sin asignar' && (
+                                  <span style={{ color: 'var(--text-muted)' }}>
+                                    • TL: {row.teamLeader}
+                                  </span>
+                                )}
+                            </div>
+                          </td>
+
+                          {/* 4. VENTAS */}
+                          <td style={{ textAlign: 'center' }}>
+                            <span className={`gtl-badge ${goalBadge}`}>{row.ventas}</span>
+                          </td>
+
+                          {/* 5. % APPROVE */}
+                          <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            <span
+                              className={`gtl-badge ${approveSmartBadge}`}
+                              title={trendTooltip || `% Approve: ${row.approvePct.toFixed(1)}%`}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                              }}
+                            >
+                              <span>{row.approvePct.toFixed(1)}%</span>
+                              {hasPrev && deltaTrend > 0.1 && (
+                                <ArrowUp size={13} color="var(--badge-green-text)" strokeWidth={3} />
+                              )}
+                              {hasPrev && deltaTrend < -0.1 && (
+                                <ArrowDown size={13} color="var(--badge-red-text)" strokeWidth={3} />
+                              )}
+                            </span>
+                          </td>
+
+                          {/* 6. META */}
+                          <td style={{ textAlign: 'center', fontWeight: 700 }}>{row.meta}</td>
+
+                          {/* 7. TIME */}
+                          <td
+                            style={{
+                              textAlign: 'center',
+                              fontFamily: 'monospace',
+                              color: 'var(--text-secondary)',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {row.time || '00:00:00'}
+                          </td>
+
+                          {/* 8. REJECT */}
+                          <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            {row.reject > 0 ? (
+                              <span
+                                className="gtl-badge gtl-badge-red"
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                              >
+                                {rejectAlert && <AlertTriangle size={12} />}
+                                {row.reject} ({row.rejectPct.toFixed(0)}%)
+                              </span>
+                            ) : (
+                              <span style={{ color: 'var(--text-muted)' }}>0 (0%)</span>
+                            )}
+                          </td>
+
+                          {/* 9. TRASH */}
+                          <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            {row.trash > 0 ? (
+                              <span className="gtl-badge gtl-badge-amber">
+                                {row.trash} ({row.trashPct.toFixed(0)}%)
+                              </span>
+                            ) : (
+                              <span style={{ color: 'var(--text-muted)' }}>0 (0%)</span>
+                            )}
+                          </td>
+
+                          {/* 10. CHECK (USD) */}
+                          <td className="gtl-check-cell" style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            ${row.check.toFixed(2)}
+                          </td>
+
+                          {/* 11. SAVE */}
+                          <td style={{ textAlign: 'center', fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
+                            {hasSaveTime ? (
+                              <span
+                                className="gtl-badge gtl-badge-amber"
+                                title="Tiempo en SAVE"
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                              >
+                                <ShieldAlert size={13} />
+                                {row.save}
+                              </span>
+                            ) : (
+                              <span style={{ color: 'var(--text-muted)' }}>
+                                {row.save || '00:00:00'}
+                              </span>
+                            )}
+                          </td>
+
+                          {/* 12. TIEMPO RESTANTE */}
+                          <td
+                            style={{
+                              textAlign: 'center',
+                              whiteSpace: 'nowrap',
+                              fontWeight: 700,
+                              fontFamily: 'monospace',
+                              color:
+                                row.remainingSeconds === 0
+                                  ? 'var(--badge-green-text)'
+                                  : 'var(--text-secondary)',
+                            }}
+                            title={
+                              row.extraMinutes > 0
+                                ? `8:00:00 - ${row.time} - ${row.extraMinutes}m adicional`
+                                : `8:00:00 - ${row.time}`
                             }
                           >
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                              <Clock size={13} color="var(--accent-Warm)" />
+                              {row.tiempoRestante}
+                            </span>
+                          </td>
+
+                          {/* 13. TIEMPO ADICIONAL */}
+                          <td
+                            style={{ textAlign: 'center', whiteSpace: 'nowrap' }}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {canEditTime ? (
+                              <div
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '6px',
+                                  opacity: savingCode === row.codeUpper ? 0.65 : 1,
+                                }}
+                              >
+                                {(() => {
+                                  const draftVal = draftMinutesMap[row.codeUpper];
+                                  const displayVal =
+                                    draftVal !== undefined ? draftVal : String(row.extraMinutes ?? 0);
+                                  const showPlus =
+                                    displayVal !== '' && Number(displayVal) > 0;
+                                  return (
+                                    <div
+                                      style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        padding: '3px 8px',
+                                        borderRadius: '999px',
+                                        background: 'var(--bg-input)',
+                                        border: '1px solid var(--border-color)',
+                                        fontSize: '12px',
+                                        fontWeight: 700,
+                                      }}
+                                      title="Minutos adicionales hoy (Enter o salir para guardar)"
+                                    >
+                                      {showPlus && (
+                                        <span style={{ color: 'var(--accent-Warm)', marginRight: '1px' }}>
+                                          +
+                                        </span>
+                                      )}
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        max="480"
+                                        step="1"
+                                        className="gtl-no-spin"
+                                        value={displayVal}
+                                        onChange={(e) => {
+                                          const val = e.target.value;
+                                          setDraftMinutesMap((prev) => ({
+                                            ...prev,
+                                            [row.codeUpper]: val,
+                                          }));
+                                        }}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter') {
+                                            e.currentTarget.blur();
+                                          }
+                                        }}
+                                        onBlur={() => commitMinutesDraft(row)}
+                                        style={{
+                                          width: '58px',
+                                          textAlign: 'center',
+                                          background: 'transparent',
+                                          border: 'none',
+                                          color: 'var(--text-primary)',
+                                          fontSize: '12px',
+                                          fontWeight: 700,
+                                          outline: 'none',
+                                          fontVariantNumeric: 'tabular-nums',
+                                        }}
+                                      />
+                                      <span style={{ color: 'var(--text-muted)', marginLeft: '1px' }}>
+                                        m
+                                      </span>
+                                    </div>
+                                  );
+                                })()}
+
+                                {row.extraMinutes > 0 && (
+                                  <select
+                                    className="gtl-select"
+                                    value={row.extraReason}
+                                    onChange={(e) =>
+                                      handleAdjustmentChange(
+                                        row.codeUpper,
+                                        row.extraMinutes,
+                                        e.target.value
+                                      )
+                                    }
+                                    style={{
+                                      width: 'auto',
+                                      padding: '4px 6px',
+                                      fontSize: '12px',
+                                      fontWeight: 600,
+                                    }}
+                                    title="Motivo del tiempo adicional"
+                                  >
+                                    {REASON_OPTIONS.map((reason) => (
+                                      <option key={reason} value={reason}>
+                                        {reason}
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
+                              </div>
+                            ) : row.extraMinutes > 0 ? (
+                              <span
+                                className="gtl-badge"
+                                style={{
+                                  background: 'var(--accent-Warm-soft)',
+                                  color: 'var(--accent-Warm)',
+                                  border: '1px solid rgba(6, 182, 212, 0.35)',
+                                }}
+                              >
+                                +{row.extraMinutes}m • {row.extraReason}
+                              </span>
+                            ) : (
+                              <span style={{ color: 'var(--text-muted)' }}>-</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td style={{ textAlign: 'left' }}>
+                        TOTALES ({sortedRows.length} Asesores Activos)
+                      </td>
+                      <td style={{ textAlign: 'center', color: 'var(--badge-green-text)' }}>
+                        {totals.ventas}
+                      </td>
+                      <td style={{ textAlign: 'center', color: 'var(--accent-Warm)' }}>
+                        {totals.groupAvgApprovePct.toFixed(1)}%
+                      </td>
+                      <td style={{ textAlign: 'center' }}>{totals.meta}</td>
+                      <td style={{ textAlign: 'center' }}>-</td>
+                      <td style={{ textAlign: 'center', color: 'var(--badge-red-text)' }}>
+                        {totals.reject} ({totals.groupRejectPct.toFixed(0)}%)
+                      </td>
+                      <td style={{ textAlign: 'center', color: 'var(--badge-amber-text)' }}>
+                        {totals.trash} ({totals.groupTrashPct.toFixed(0)}%)
+                      </td>
+                      <td className="gtl-check-cell" style={{ textAlign: 'center' }}>
+                        ${totals.avgCheck.toFixed(2)}
+                      </td>
+                      <td style={{ textAlign: 'center' }}>-</td>
+                      <td style={{ textAlign: 'center' }}>
+                        {totals.compliancePct.toFixed(1)}% Meta
+                      </td>
+                      <td style={{ textAlign: 'center', color: 'var(--accent-Warm)' }}>
+                        {totals.totalExtraMinutes > 0 ? `+${totals.totalExtraMinutes}m` : '0m'}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+
+            {/* MODO TARJETAS COMPACTAS EN PANTALLA DIVIDIDA (<= 1024px) */}
+            <div className="gtl-mobile-error-cards">
+              {/* Barra de ordenamiento rápido */}
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: '6px',
+                  alignItems: 'center',
+                  marginBottom: '4px',
+                }}
+              >
+                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginRight: '2px' }}>
+                  Ordenar:
+                </span>
+                {[
+                  { field: 'ventas', label: 'Ventas' },
+                  { field: 'reject', label: 'Reject' },
+                  { field: 'trash', label: 'Trash' },
+                  { field: 'check', label: 'Check' },
+                  { field: 'timeSeconds', label: 'Tiempo' },
+                ].map((opt) => {
+                  const isActive = sortField === opt.field;
+                  return (
+                    <button
+                      key={opt.field}
+                      type="button"
+                      className={`gtl-btn-secondary ${isActive ? 'active' : ''}`}
+                      onClick={() => handleSortClick(opt.field)}
+                      style={{
+                        borderRadius: '999px',
+                        padding: '5px 11px',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                      }}
+                    >
+                      <span>{opt.label}</span>
+                      {isActive && <span>{sortDir === 'desc' ? '↓' : '↑'}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {cardSortedRows.map((row, idx) => {
+                const hasSaveTime = hasRecordedTime(row.save);
+                const diffVsGrupo = row.approvePct - totals.groupAvgApprovePct;
+                const prevEntry = prevBd3Map?.[row.codeUpper];
+                const hasPrev = prevEntry && typeof prevEntry.approvePct === 'number';
+                const deltaTrend = hasPrev ? row.approvePct - prevEntry.approvePct : 0;
+                const goalBadge = getGoalBadgeClass(row.ventas, row.meta, row.faltante);
+                const approveSmartBadge = getApproveSmartBadgeClass(row.approvePct, diffVsGrupo);
+                const isOwnRow =
+                  userRole === 'operador' &&
+                  currentOperatorCode &&
+                  row.codeUpper === String(currentOperatorCode).toUpperCase();
+
+                return (
+                  <div
+                    key={`card_${row.usuario || 'row'}_${idx}`}
+                    onClick={
+                      canInspectOrders
+                        ? () => {
+                          setSelectedOperatorRow(row);
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }
+                        : undefined
+                    }
+                    style={{
+                      borderRadius: '12px',
+                      border: isOwnRow
+                        ? '1px solid var(--accent-Warm)'
+                        : '1px solid var(--border-color)',
+                      background: isOwnRow
+                        ? 'rgba(6, 182, 212, 0.12)'
+                        : 'var(--bg-elevated)',
+                      padding: '12px 14px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px',
+                      cursor: canInspectOrders ? 'pointer' : 'default',
+                    }}
+                  >
+                    {/* Fila superior: Asesor + Ventas/Meta & % Approve */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '12px',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div style={{ minWidth: 0, flex: '1 1 180px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                          <strong
+                            style={{
+                              fontSize: '14px',
+                              color: 'var(--text-primary)',
+                              textDecoration: canInspectOrders ? 'underline' : 'none',
+                              textDecorationColor: 'var(--accent-Warm)',
+                              textUnderlineOffset: '3px',
+                            }}
+                          >
                             {row.operador || row.usuario || '-'}
-                          </span>
+                          </strong>
                           {isOwnRow && (
                             <span
                               style={{
@@ -889,7 +1326,6 @@ export default function TablaResultados({
                                 borderRadius: '999px',
                                 background: 'var(--accent-Warm)',
                                 color: '#06121F',
-                                flexShrink: 0,
                               }}
                             >
                               TÚ
@@ -899,518 +1335,96 @@ export default function TablaResultados({
                         <div
                           style={{
                             fontSize: '11px',
-                            color: isOwnRow ? 'var(--accent-Warm)' : 'var(--text-secondary)',
+                            color: 'var(--text-secondary)',
                             fontWeight: 600,
-                            marginTop: '3px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            flexWrap: 'wrap',
+                            marginTop: '2px',
                           }}
                         >
-                          <span>
-                            {row.campana ? `${getFlag(row.campana)} ${row.campana} • ` : ''}
-                            <span style={{ fontFamily: 'monospace' }}>{row.usuario || '-'}</span>
-                          </span>
+                          {row.campana ? `${getFlag(row.campana)} ` : ''}
+                          <span style={{ fontFamily: 'monospace' }}>{row.usuario}</span>
                           {selectedTL === 'Todos' &&
                             row.teamLeader &&
-                            row.teamLeader !== 'Sin asignar' && (
-                              <span style={{ color: 'var(--text-muted)' }}>
-                                • TL: {row.teamLeader}
-                              </span>
-                            )}
+                            row.teamLeader !== 'Sin asignar' &&
+                            ` • TL: ${row.teamLeader}`}
                         </div>
-                      </td>
+                      </div>
 
-                      {/* 4. VENTAS */}
-                      <td style={{ textAlign: 'center' }}>
-                        <span className={`gtl-badge ${goalBadge}`}>{row.ventas}</span>
-                      </td>
-
-                      {/* 5. % APPROVE */}
-                      <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                        <span
+                          className={`gtl-badge ${goalBadge}`}
+                          style={{ fontSize: '15px', fontWeight: 800, padding: '5px 10px', fontVariantNumeric: 'tabular-nums' }}
+                        >
+                          {row.ventas} / {row.meta}
+                        </span>
                         <span
                           className={`gtl-badge ${approveSmartBadge}`}
-                          title={trendTooltip || `% Approve: ${row.approvePct.toFixed(1)}%`}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                          }}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '12px', padding: '5px 8px' }}
                         >
                           <span>{row.approvePct.toFixed(1)}%</span>
                           {hasPrev && deltaTrend > 0.1 && (
-                            <ArrowUp size={13} color="var(--badge-green-text)" strokeWidth={3} />
+                            <ArrowUp size={12} color="var(--badge-green-text)" strokeWidth={3} />
                           )}
                           {hasPrev && deltaTrend < -0.1 && (
-                            <ArrowDown size={13} color="var(--badge-red-text)" strokeWidth={3} />
+                            <ArrowDown size={12} color="var(--badge-red-text)" strokeWidth={3} />
                           )}
                         </span>
-                      </td>
-
-                      {/* 6. META */}
-                      <td style={{ textAlign: 'center', fontWeight: 700 }}>{row.meta}</td>
-
-                      {/* 7. TIME */}
-                      <td
-                        style={{
-                          textAlign: 'center',
-                          fontFamily: 'monospace',
-                          color: 'var(--text-secondary)',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {row.time || '00:00:00'}
-                      </td>
-
-                      {/* 8. REJECT */}
-                      <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                        {row.reject > 0 ? (
-                          <span
-                            className="gtl-badge gtl-badge-red"
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                          >
-                            {rejectAlert && <AlertTriangle size={12} />}
-                            {row.reject} ({row.rejectPct.toFixed(0)}%)
-                          </span>
-                        ) : (
-                          <span style={{ color: 'var(--text-muted)' }}>0 (0%)</span>
-                        )}
-                      </td>
-
-                      {/* 9. TRASH */}
-                      <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                        {row.trash > 0 ? (
-                          <span className="gtl-badge gtl-badge-amber">
-                            {row.trash} ({row.trashPct.toFixed(0)}%)
-                          </span>
-                        ) : (
-                          <span style={{ color: 'var(--text-muted)' }}>0 (0%)</span>
-                        )}
-                      </td>
-
-                      {/* 10. CHECK (USD) */}
-                      <td className="gtl-check-cell" style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                        ${row.check.toFixed(2)}
-                      </td>
-
-                      {/* 11. SAVE */}
-                      <td style={{ textAlign: 'center', fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
-                        {hasSaveTime ? (
-                          <span
-                            className="gtl-badge gtl-badge-amber"
-                            title="Tiempo en SAVE"
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                          >
-                            <ShieldAlert size={13} />
-                            {row.save}
-                          </span>
-                        ) : (
-                          <span style={{ color: 'var(--text-muted)' }}>
-                            {row.save || '00:00:00'}
-                          </span>
-                        )}
-                      </td>
-
-                      {/* 12. TIEMPO RESTANTE */}
-                      <td
-                        style={{
-                          textAlign: 'center',
-                          whiteSpace: 'nowrap',
-                          fontWeight: 700,
-                          fontFamily: 'monospace',
-                          color:
-                            row.remainingSeconds === 0
-                              ? 'var(--badge-green-text)'
-                              : 'var(--text-secondary)',
-                        }}
-                        title={
-                          row.extraMinutes > 0
-                            ? `8:00:00 - ${row.time} - ${row.extraMinutes}m adicional`
-                            : `8:00:00 - ${row.time}`
-                        }
-                      >
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                          <Clock size={13} color="var(--accent-Warm)" />
-                          {row.tiempoRestante}
-                        </span>
-                      </td>
-
-                      {/* 13. TIEMPO ADICIONAL */}
-                      <td
-                        style={{ textAlign: 'center', whiteSpace: 'nowrap' }}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        {canEditTime ? (
-                          <div
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '6px',
-                              opacity: savingCode === row.codeUpper ? 0.65 : 1,
-                            }}
-                          >
-                            {(() => {
-                              const draftVal = draftMinutesMap[row.codeUpper];
-                              const displayVal =
-                                draftVal !== undefined ? draftVal : String(row.extraMinutes ?? 0);
-                              const showPlus =
-                                displayVal !== '' && Number(displayVal) > 0;
-                              return (
-                                <div
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    padding: '3px 8px',
-                                    borderRadius: '999px',
-                                    background: 'var(--bg-input)',
-                                    border: '1px solid var(--border-color)',
-                                    fontSize: '12px',
-                                    fontWeight: 700,
-                                  }}
-                                  title="Minutos adicionales hoy (Enter o salir para guardar)"
-                                >
-                                  {showPlus && (
-                                    <span style={{ color: 'var(--accent-Warm)', marginRight: '1px' }}>
-                                      +
-                                    </span>
-                                  )}
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    max="480"
-                                    step="1"
-                                    className="gtl-no-spin"
-                                    value={displayVal}
-                                    onChange={(e) => {
-                                      const val = e.target.value;
-                                      setDraftMinutesMap((prev) => ({
-                                        ...prev,
-                                        [row.codeUpper]: val,
-                                      }));
-                                    }}
-                                    onKeyDown={(e) => {
-                                      if (e.key === 'Enter') {
-                                        e.currentTarget.blur();
-                                      }
-                                    }}
-                                    onBlur={() => commitMinutesDraft(row)}
-                                    style={{
-                                      width: '58px',
-                                      textAlign: 'center',
-                                      background: 'transparent',
-                                      border: 'none',
-                                      color: 'var(--text-primary)',
-                                      fontSize: '12px',
-                                      fontWeight: 700,
-                                      outline: 'none',
-                                      fontVariantNumeric: 'tabular-nums',
-                                    }}
-                                  />
-                                  <span style={{ color: 'var(--text-muted)', marginLeft: '1px' }}>
-                                    m
-                                  </span>
-                                </div>
-                              );
-                            })()}
-
-                            {row.extraMinutes > 0 && (
-                              <select
-                                className="gtl-select"
-                                value={row.extraReason}
-                                onChange={(e) =>
-                                  handleAdjustmentChange(
-                                    row.codeUpper,
-                                    row.extraMinutes,
-                                    e.target.value
-                                  )
-                                }
-                                style={{
-                                  width: 'auto',
-                                  padding: '4px 6px',
-                                  fontSize: '12px',
-                                  fontWeight: 600,
-                                }}
-                                title="Motivo del tiempo adicional"
-                              >
-                                {REASON_OPTIONS.map((reason) => (
-                                  <option key={reason} value={reason}>
-                                    {reason}
-                                  </option>
-                                ))}
-                              </select>
-                            )}
-                          </div>
-                        ) : row.extraMinutes > 0 ? (
-                          <span
-                            className="gtl-badge"
-                            style={{
-                              background: 'var(--accent-Warm-soft)',
-                              color: 'var(--accent-Warm)',
-                              border: '1px solid rgba(6, 182, 212, 0.35)',
-                            }}
-                          >
-                            +{row.extraMinutes}m • {row.extraReason}
-                          </span>
-                        ) : (
-                          <span style={{ color: 'var(--text-muted)' }}>-</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td style={{ textAlign: 'left' }}>
-                    TOTALES ({sortedRows.length} Asesores Activos)
-                  </td>
-                  <td style={{ textAlign: 'center', color: 'var(--badge-green-text)' }}>
-                    {totals.ventas}
-                  </td>
-                  <td style={{ textAlign: 'center', color: 'var(--accent-Warm)' }}>
-                    {totals.groupAvgApprovePct.toFixed(1)}%
-                  </td>
-                  <td style={{ textAlign: 'center' }}>{totals.meta}</td>
-                  <td style={{ textAlign: 'center' }}>-</td>
-                  <td style={{ textAlign: 'center', color: 'var(--badge-red-text)' }}>
-                    {totals.reject} ({totals.groupRejectPct.toFixed(0)}%)
-                  </td>
-                  <td style={{ textAlign: 'center', color: 'var(--badge-amber-text)' }}>
-                    {totals.trash} ({totals.groupTrashPct.toFixed(0)}%)
-                  </td>
-                  <td className="gtl-check-cell" style={{ textAlign: 'center' }}>
-                    ${totals.avgCheck.toFixed(2)}
-                  </td>
-                  <td style={{ textAlign: 'center' }}>-</td>
-                  <td style={{ textAlign: 'center' }}>
-                    {totals.compliancePct.toFixed(1)}% Meta
-                  </td>
-                  <td style={{ textAlign: 'center', color: 'var(--accent-Warm)' }}>
-                    {totals.totalExtraMinutes > 0 ? `+${totals.totalExtraMinutes}m` : '0m'}
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-        </div>
-
-        {/* MODO TARJETAS COMPACTAS EN PANTALLA DIVIDIDA (<= 1024px) */}
-        <div className="gtl-mobile-error-cards">
-          {/* Barra de ordenamiento rápido */}
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: '6px',
-              alignItems: 'center',
-              marginBottom: '4px',
-            }}
-          >
-            <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginRight: '2px' }}>
-              Ordenar:
-            </span>
-            {[
-              { field: 'ventas', label: 'Ventas' },
-              { field: 'reject', label: 'Reject' },
-              { field: 'trash', label: 'Trash' },
-              { field: 'check', label: 'Check' },
-              { field: 'timeSeconds', label: 'Tiempo' },
-            ].map((opt) => {
-              const isActive = sortField === opt.field;
-              return (
-                <button
-                  key={opt.field}
-                  type="button"
-                  className={`gtl-btn-secondary ${isActive ? 'active' : ''}`}
-                  onClick={() => handleSortClick(opt.field)}
-                  style={{
-                    borderRadius: '999px',
-                    padding: '5px 11px',
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                  }}
-                >
-                  <span>{opt.label}</span>
-                  {isActive && <span>{sortDir === 'desc' ? '↓' : '↑'}</span>}
-                </button>
-              );
-            })}
-          </div>
-
-          {cardSortedRows.map((row, idx) => {
-            const hasSaveTime = hasRecordedTime(row.save);
-            const diffVsGrupo = row.approvePct - totals.groupAvgApprovePct;
-            const prevEntry = prevBd3Map?.[row.codeUpper];
-            const hasPrev = prevEntry && typeof prevEntry.approvePct === 'number';
-            const deltaTrend = hasPrev ? row.approvePct - prevEntry.approvePct : 0;
-            const goalBadge = getGoalBadgeClass(row.ventas, row.meta, row.faltante);
-            const approveSmartBadge = getApproveSmartBadgeClass(row.approvePct, diffVsGrupo);
-            const isOwnRow =
-              userRole === 'operador' &&
-              currentOperatorCode &&
-              row.codeUpper === String(currentOperatorCode).toUpperCase();
-
-            return (
-              <div
-                key={`card_${row.usuario || 'row'}_${idx}`}
-                onClick={
-                  canInspectOrders
-                    ? () => {
-                        setSelectedOperatorRow(row);
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                      }
-                    : undefined
-                }
-                style={{
-                  borderRadius: '12px',
-                  border: isOwnRow
-                    ? '1px solid var(--accent-Warm)'
-                    : '1px solid var(--border-color)',
-                  background: isOwnRow
-                    ? 'rgba(6, 182, 212, 0.12)'
-                    : 'var(--bg-elevated)',
-                  padding: '12px 14px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '10px',
-                  cursor: canInspectOrders ? 'pointer' : 'default',
-                }}
-              >
-                {/* Fila superior: Asesor + Ventas/Meta & % Approve */}
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: '12px',
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <div style={{ minWidth: 0, flex: '1 1 180px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                      <strong
-                        style={{
-                          fontSize: '14px',
-                          color: 'var(--text-primary)',
-                          textDecoration: canInspectOrders ? 'underline' : 'none',
-                          textDecorationColor: 'var(--accent-Warm)',
-                          textUnderlineOffset: '3px',
-                        }}
-                      >
-                        {row.operador || row.usuario || '-'}
-                      </strong>
-                      {isOwnRow && (
-                        <span
-                          style={{
-                            fontSize: '10px',
-                            fontWeight: 800,
-                            padding: '1px 6px',
-                            borderRadius: '999px',
-                            background: 'var(--accent-Warm)',
-                            color: '#06121F',
-                          }}
-                        >
-                          TÚ
-                        </span>
-                      )}
+                      </div>
                     </div>
+
+                    {/* Fila inferior: Píldoras con métricas secundarias */}
                     <div
                       style={{
+                        borderTop: '1px solid var(--border-color)',
+                        paddingTop: '8px',
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: '6px',
                         fontSize: '11px',
-                        color: 'var(--text-secondary)',
-                        fontWeight: 600,
-                        marginTop: '2px',
+                        fontWeight: 700,
                       }}
                     >
-                      {row.campana ? `${getFlag(row.campana)} ` : ''}
-                      <span style={{ fontFamily: 'monospace' }}>{row.usuario}</span>
-                      {selectedTL === 'Todos' &&
-                        row.teamLeader &&
-                        row.teamLeader !== 'Sin asignar' &&
-                        ` • TL: ${row.teamLeader}`}
+                      <span className="gtl-pill" style={{ fontFamily: 'monospace' }}>
+                        Time: {row.time || '00:00:00'}
+                      </span>
+                      <span
+                        className="gtl-pill"
+                        style={
+                          row.reject >= 5
+                            ? { background: 'var(--badge-red-bg)', color: 'var(--badge-red-text)' }
+                            : undefined
+                        }
+                      >
+                        Reject: {row.reject} ({row.rejectPct.toFixed(0)}%)
+                      </span>
+                      <span className="gtl-pill">
+                        Trash: {row.trash} ({row.trashPct.toFixed(0)}%)
+                      </span>
+                      <span className="gtl-pill" style={{ color: 'var(--accent-Warm)' }}>
+                        Check: ${row.check > 0 ? row.check.toFixed(2) : '0.00'}
+                      </span>
+                      <span className="gtl-pill" style={{ fontFamily: 'monospace' }}>
+                        Save: {hasSaveTime ? row.save : '00:00:00'}
+                      </span>
+                      <span className="gtl-pill" style={{ fontFamily: 'monospace' }}>
+                        Restante: {row.tiempoRestante || '08:00:00'}
+                      </span>
+                      {Number(row.extraMinutes) > 0 && (
+                        <span
+                          className="gtl-pill"
+                          style={{
+                            background: 'var(--accent-Warm-soft)',
+                            color: 'var(--accent-Warm)',
+                          }}
+                        >
+                          Adicional: +{row.extraMinutes}m{row.extraReason ? ` • ${row.extraReason}` : ''}
+                        </span>
+                      )}
                     </div>
                   </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                    <span
-                      className={`gtl-badge ${goalBadge}`}
-                      style={{ fontSize: '15px', fontWeight: 800, padding: '5px 10px', fontVariantNumeric: 'tabular-nums' }}
-                    >
-                      {row.ventas} / {row.meta}
-                    </span>
-                    <span
-                      className={`gtl-badge ${approveSmartBadge}`}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '12px', padding: '5px 8px' }}
-                    >
-                      <span>{row.approvePct.toFixed(1)}%</span>
-                      {hasPrev && deltaTrend > 0.1 && (
-                        <ArrowUp size={12} color="var(--badge-green-text)" strokeWidth={3} />
-                      )}
-                      {hasPrev && deltaTrend < -0.1 && (
-                        <ArrowDown size={12} color="var(--badge-red-text)" strokeWidth={3} />
-                      )}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Fila inferior: Píldoras con métricas secundarias */}
-                <div
-                  style={{
-                    borderTop: '1px solid var(--border-color)',
-                    paddingTop: '8px',
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    gap: '6px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                  }}
-                >
-                  <span className="gtl-pill" style={{ fontFamily: 'monospace' }}>
-                    Time: {row.time || '00:00:00'}
-                  </span>
-                  <span
-                    className="gtl-pill"
-                    style={
-                      row.reject >= 5
-                        ? { background: 'var(--badge-red-bg)', color: 'var(--badge-red-text)' }
-                        : undefined
-                    }
-                  >
-                    Reject: {row.reject} ({row.rejectPct.toFixed(0)}%)
-                  </span>
-                  <span className="gtl-pill">
-                    Trash: {row.trash} ({row.trashPct.toFixed(0)}%)
-                  </span>
-                  <span className="gtl-pill" style={{ color: 'var(--accent-Warm)' }}>
-                    Check: ${row.check > 0 ? row.check.toFixed(2) : '0.00'}
-                  </span>
-                  <span className="gtl-pill" style={{ fontFamily: 'monospace' }}>
-                    Save: {hasSaveTime ? row.save : '00:00:00'}
-                  </span>
-                  <span className="gtl-pill" style={{ fontFamily: 'monospace' }}>
-                    Restante: {row.tiempoRestante || '08:00:00'}
-                  </span>
-                  {Number(row.extraMinutes) > 0 && (
-                    <span
-                      className="gtl-pill"
-                      style={{
-                        background: 'var(--accent-Warm-soft)',
-                        color: 'var(--accent-Warm)',
-                      }}
-                    >
-                      Adicional: +{row.extraMinutes}m{row.extraReason ? ` • ${row.extraReason}` : ''}
-                    </span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </>
+                );
+              })}
+            </div>
+          </>
         )}
       </div>
 

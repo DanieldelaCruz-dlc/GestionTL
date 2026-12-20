@@ -310,8 +310,8 @@ export default function VentasMes({
       totalApproveCount > 0 && weightedCheckSum > 0
         ? weightedCheckSum / totalApproveCount
         : checkCount > 0
-        ? simpleCheckSum / checkCount
-        : 0;
+          ? simpleCheckSum / checkCount
+          : 0;
 
     const avgApprovePct =
       totalLeads > 0 ? (totalApproveCount / totalLeads) * 100 : 0;
@@ -500,7 +500,7 @@ export default function VentasMes({
           <div className="gtl-kpi-value" style={{ color: 'var(--accent-Warm)' }}>
             ${totals.avgCheckUsd.toFixed(2)}
           </div>
-          <div className="gtl-kpi-sub">Ticket promedio (USD)</div>
+          <div className="gtl-kpi-sub">Check promedio (USD)</div>
         </div>
 
         <div className="gtl-kpi-card">
@@ -509,7 +509,7 @@ export default function VentasMes({
             style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
           >
             <Percent size={14} color="var(--accent-Warm)" />
-            <span>% Aprobado Mensual</span>
+            <span>Aprobado Mensual</span>
           </div>
           <div className="gtl-kpi-value">
             {totals.avgApprovePct.toFixed(1)}%
