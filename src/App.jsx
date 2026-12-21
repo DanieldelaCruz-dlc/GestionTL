@@ -24,6 +24,7 @@ import {
   Trash2,
   Flag,
   Bell,
+  Layers,
 } from 'lucide-react';
 import {
   readExcel,
@@ -42,6 +43,7 @@ import TeamLeaders from './pages/TeamLeaders';
 import TablaResultados from './pages/TablaResultados';
 import VentasMes from './pages/VentasMes';
 import Planilla from './pages/Planilla';
+import OrdenesCampanas from './pages/OrdenesCampanas';
 import Errores from './pages/Errores';
 import Reportes from './pages/Reportes';
 import PerfilOperador from './pages/PerfilOperador';
@@ -1569,6 +1571,27 @@ export default function App() {
             </div>
           )}
 
+          {(userRole === 'admin' || userRole === 'tl') && (
+            <div
+              className={`gtl-nav-item ${
+                activeView === 'ordenesCampanas' && !showConfigModal ? 'active' : ''
+              }`}
+              onClick={() => {
+                setActiveView('ordenesCampanas');
+                setSelectedOperatorCode(null);
+                setShowConfigModal(false);
+                setMobileMenuOpen(false);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              title="Órdenes Campañas"
+            >
+              <div className="gtl-nav-item-left">
+                <Layers size={17} />
+                <span className="gtl-nav-text">Órdenes Campañas</span>
+              </div>
+            </div>
+          )}
+
           <div
             className={`gtl-nav-item ${
               activeView === 'errores' && !showConfigModal ? 'active' : ''
@@ -2415,6 +2438,15 @@ export default function App() {
             teamLeadersList={allTeamLeadersList}
             planillaSheetData={planillaSheetData}
             bd3Data={resultsTableData}
+          />
+        )}
+
+        {activeView === 'ordenesCampanas' && (userRole === 'admin' || userRole === 'tl') && (
+          <OrdenesCampanas
+            operatorDirectoryList={allOperatorsDirectoryList}
+            bd3Results={resultsTableData}
+            userRole={userRole}
+            profile={userProfile}
           />
         )}
 

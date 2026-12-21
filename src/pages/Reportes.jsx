@@ -48,13 +48,13 @@ const STATUS_STYLE_MAP = {
   },
 };
 
-const QUICK_CHIPS = ['LISTO', 'Todo gud', 'Reportado a verificación'];
+const QUICK_CHIPS = ['LISTO', 'Todo gud', 'Reportado a verificación', "Asignar:"];
 const TL_RESPONSE_STATUSES = ['EVALUADO', 'CORREGIDO', 'NO ASUMIR', 'ASUMIR'];
 const TEAMS_QUICK_CHIPS = [
   'Recall con informacion',
-  'Recall',
-  'Trash en recall',
-  'Orden especial no enviada a trash',
+  'Recall sin informacion',
+  'Numero no existe',
+  'Orden especial',
   'No asume fuera de turno',
 ];
 
