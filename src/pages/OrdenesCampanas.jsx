@@ -43,15 +43,17 @@ const COUNTRY_IDS = {
   VENEZUELA: 103,
 };
 
+// Modifica esto para ordenarlo segun pais en la vista
+
 const MAIN_COUNTRIES = [
   'PERU',
-  'CHILE',
+  'MEXICO',
   'ECUADOR',
   'URUGUAY',
-  'COSTA RICA',
   'PARAGUAY',
+  'CHILE',
   'COLOMBIA',
-  'MEXICO',
+  'COSTA RICA',
 ];
 
 const QUEUE_LEVELS = ['1-1 Priority Call', '1-1', '2-2', '3-3', '4-4', '5-2'];
@@ -65,6 +67,16 @@ const POST_SALE_QUEUES = [
   'Costa Rica-PS-Auto',
   'Uruguay-PS-Auto',
 ];
+
+const isPostSaleText = (text) => {
+  const norm = String(text || '').toUpperCase().trim();
+  // Detecta PS al inicio (PSMEXICO, PSPERU), separado (-PS-, PS-Auto, PS ), o la palabra POST SALE / POSTSALE
+  return (
+    /(^|[\s\-_/])PS([A-Z]*|[\s\-_/]|$)/.test(norm) ||
+    norm.includes('POST SALE') ||
+    norm.includes('POSTSALE')
+  );
+};
 
 const TARGET_CAMPAIGN_OPTIONS = [...Object.keys(COUNTRY_IDS), 'POST SALE'];
 
@@ -440,6 +452,7 @@ export default function OrdenesCampanas({
   const [filterTurno, setFilterTurno] = useState('Todos');
   const [filterStatus, setFilterStatus] = useState('A');
   const [filterCampaign, setFilterCampaign] = useState('Todas');
+  const [filterQueue2wcall, setFilterQueue2wcall] = useState('ALL');
   const [searchOp, setSearchOp] = useState('');
 
   const [statusOverrides, setStatusOverrides] = useState({});
@@ -517,8 +530,19 @@ export default function OrdenesCampanas({
   }, [operatorRows]);
 
   const campaignOptions = useMemo(() => {
-    const set = new Set(operatorRows.map((r) => r.originCampaign).filter(Boolean));
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
+    let hasPostSale = false;
+    const set = new Set();
+    operatorRows.forEach((r) => {
+      if (!r.originCampaign) return;
+      if (isPostSaleText(r.originCampaign)) {
+        hasPostSale = true;
+      } else {
+        set.add(r.originCampaign);
+      }
+    });
+    const list = Array.from(set).sort((a, b) => a.localeCompare(b));
+    if (hasPostSale) list.push('POST SALE');
+    return list;
   }, [operatorRows]);
 
   const filteredOperators = useMemo(() => {
@@ -532,20 +556,38 @@ export default function OrdenesCampanas({
     const q = normalizeText(searchOp);
 
     return operatorRows.filter((row) => {
+      if (isMultiPaste) {
+        return searchTokens.some(
+          (tok) => row.code === tok || row.userId === tok || row.code.includes(tok)
+        );
+      }
+
       if (onlyConnectedToday && !row.isConnected) return false;
       if (filterTL !== 'Todos' && normalizeText(row.teamLeader) !== normalizeText(filterTL)) {
         return false;
       }
       if (filterTurno !== 'Todos' && row.turno !== filterTurno) return false;
       if (filterStatus !== 'Todos' && row.status !== filterStatus) return false;
-      if (filterCampaign !== 'Todas' && row.originCampaign !== filterCampaign) return false;
+      if (filterCampaign !== 'Todas') {
+        if (filterCampaign === 'POST SALE') {
+          if (!isPostSaleText(row.originCampaign)) return false;
+        } else if (row.originCampaign !== filterCampaign) {
+          return false;
+        }
+      }
 
-      if (isMultiPaste) {
-        const matched = searchTokens.some(
-          (tok) => row.code === tok || row.userId === tok || row.code.includes(tok)
-        );
-        if (!matched) return false;
-      } else if (q) {
+      if (filterQueue2wcall !== 'ALL') {
+        const colasNorm = normalizeText(row.currentQueues || '');
+        if (filterQueue2wcall === 'SIN_FILAS') {
+          if (colasNorm !== '' && colasNorm !== '-') return false;
+        } else if (filterQueue2wcall === 'PS-AUTO') {
+          if (!isPostSaleText(row.currentQueues)) return false;
+        } else if (!colasNorm.includes(normalizeText(filterQueue2wcall))) {
+          return false;
+        }
+      }
+
+      if (q) {
         const mName = normalizeText(row.operador).includes(q);
         const mCode = normalizeText(row.code).includes(q);
         if (!mName && !mCode) return false;
@@ -559,6 +601,7 @@ export default function OrdenesCampanas({
     filterTurno,
     filterStatus,
     filterCampaign,
+    filterQueue2wcall,
     searchOp,
   ]);
 
@@ -1332,7 +1375,7 @@ export default function OrdenesCampanas({
                   onChange={(e) => setOnlyConnectedToday(e.target.checked)}
                   style={{ width: '15px', height: '15px' }}
                 />
-                <span>Solo conectados hoy (BD3)</span>
+                <span>Solo conectados hoy</span>
               </label>
 
               <select
@@ -1355,7 +1398,7 @@ export default function OrdenesCampanas({
                 onChange={(e) => setFilterTurno(e.target.value)}
                 style={{ width: 'auto', minWidth: '130px' }}
               >
-                <option value="Todos">Todos los Turnos</option>
+                <option value="Todos">Turnos</option>
                 {HORARIO_OPTIONS.map((h) => (
                   <option key={h} value={h}>
                     {h}
@@ -1369,10 +1412,10 @@ export default function OrdenesCampanas({
                 onChange={(e) => setFilterStatus(e.target.value)}
                 style={{ width: 'auto', minWidth: '110px' }}
               >
-                <option value="Todos">Status: Todos</option>
+                <option value="Todos">Todos</option>
                 {STATUS_OPTIONS.map((st) => (
                   <option key={st} value={st}>
-                    Status: {st}
+                    {st}
                   </option>
                 ))}
               </select>
@@ -1383,12 +1426,32 @@ export default function OrdenesCampanas({
                 onChange={(e) => setFilterCampaign(e.target.value)}
                 style={{ width: 'auto', minWidth: '140px' }}
               >
-                <option value="Todas">Todas las Campañas</option>
+                <option value="Todas">Campañas Asignadas</option>
                 {campaignOptions.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
                 ))}
+              </select>
+
+              <select
+                className="gtl-select"
+                value={filterQueue2wcall}
+                onChange={(e) => setFilterQueue2wcall(e.target.value)}
+                style={{ width: 'auto', minWidth: '155px' }}
+                title="Filtrar según las filas asignadas en 2wcall"
+              >
+                <option value="ALL">Filas Asignadas</option>
+                <option value="PERU">PERU</option>
+                <option value="MEXICO">MEXICO</option>
+                <option value="CHILE">CHILE</option>
+                <option value="ECUADOR">ECUADOR</option>
+                <option value="URUGUAY">URUGUAY</option>
+                <option value="COSTA RICA">COSTA RICA</option>
+                <option value="PARAGUAY">PARAGUAY</option>
+                <option value="COLOMBIA">COLOMBIA</option>
+                <option value="PS-AUTO">PostSale</option>
+                <option value="SIN_FILAS">Sin filas</option>
               </select>
 
               <div className="gtl-input-icon-wrap" style={{ minWidth: '190px' }}>
@@ -1518,13 +1581,13 @@ export default function OrdenesCampanas({
                     onClick={() => handleSort('originCampaign')}
                     style={{ textAlign: 'center', minWidth: '115px', cursor: 'pointer', userSelect: 'none' }}
                   >
-                    Campaña Actual {sortConfig.key === 'originCampaign' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                    CA {sortConfig.key === 'originCampaign' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
                   </th>
                   <th
                     onClick={() => handleSort('currentQueues')}
                     style={{ textAlign: 'left', minWidth: '220px', cursor: 'pointer', userSelect: 'none' }}
                   >
-                    Colas Actuales (2wcall) {sortConfig.key === 'currentQueues' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                    Filas Asignadas {sortConfig.key === 'currentQueues' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
                   </th>
                   <th
                     onClick={() => handleSort('targetCampaign')}
