@@ -20,12 +20,22 @@ import {
   Database,
   Globe,
   X,
+  Activity,
 } from 'lucide-react';
 import { supabase } from '../utils/supabaseClient';
 import { readExcelRawMatrix } from '../utils/readExcel';
 
 const GOOGLE_FORM_BASE =
   'https://docs.google.com/forms/d/e/1FAIpQLSc1fWL6jhC9ueh4Q0sN6Ld_qXqeUsbNo4QeXNljZsdahdIscg';
+
+const extractOperatorNumericId = (code) =>
+  String(code || '').trim().match(/(\d+)$/)?.[1] || '';
+
+function formatIsoToDisplayDate(iso) {
+  const match = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return String(iso || '');
+  return `${match[3]}/${match[2]}/${match[1]}`;
+}
 
 const PLANILLA_STATUS_OPTIONS = [
   '',
@@ -497,8 +507,19 @@ export default function Planilla({
   const [showGroupTimeModal, setShowGroupTimeModal] = useState(false);
   const [groupTimeMinutes, setGroupTimeMinutes] = useState('15');
   const [groupTimeReason, setGroupTimeReason] = useState('Falla técnica');
+  const [obsModalRow, setObsModalRow] = useState(null);
+  const dateInputRef = useRef(null);
   const userChangedTLRef = useRef(false);
   const batchSubmitRef = useRef(null);
+
+  useEffect(() => {
+    if (!obsModalRow) return;
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') setObsModalRow(null);
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [obsModalRow]);
 
   useEffect(() => {
     if (userRole === 'tl' && !userChangedTLRef.current && defaultTeamLeader) {
@@ -642,15 +663,15 @@ export default function Planilla({
           edit.campaign !== undefined
             ? edit.campaign
             : op.campaign
-            ? String(op.campaign).trim().toUpperCase()
-            : '';
+              ? String(op.campaign).trim().toUpperCase()
+              : '';
 
         const rawDescanso =
           edit.descanso !== undefined
             ? edit.descanso
             : op.descanso && op.descanso !== '-'
-            ? op.descanso.toUpperCase()
-            : sub?.descanso || '';
+              ? op.descanso.toUpperCase()
+              : sub?.descanso || '';
 
         const opHorarioClean = String(op.horario || '').trim();
         const sheetHorario = planillaSheetHorarioMap.get(code) || '';
@@ -658,8 +679,8 @@ export default function Planilla({
           edit.horario !== undefined
             ? edit.horario
             : VALID_HORARIOS.includes(opHorarioClean)
-            ? opHorarioClean
-            : sheetHorario || sub?.horario || '';
+              ? opHorarioClean
+              : sheetHorario || sub?.horario || '';
 
         const { suggestedHours, suggestedObs } = computePlanillaSuggestion({
           hrMinutes: effectiveHrMin,
@@ -1442,21 +1463,21 @@ export default function Planilla({
     const rawList =
       selectedSnapshotMonth === 'live'
         ? planillaSheetData.map((r) => ({
-            operatorCode: r.operatorCode,
-            asesor: r.asesor,
-            teamLeader: r.teamLeader,
-            descanso: r.descanso,
-            horario: r.horario,
-            days: r.days || {},
-          }))
+          operatorCode: r.operatorCode,
+          asesor: r.asesor,
+          teamLeader: r.teamLeader,
+          descanso: r.descanso,
+          horario: r.horario,
+          days: r.days || {},
+        }))
         : snapshotRows.map((r) => ({
-            operatorCode: r.operator_code,
-            asesor: r.operator_name,
-            teamLeader: r.team_leader,
-            descanso: r.descanso,
-            horario: r.horario,
-            days: r.days_data || {},
-          }));
+          operatorCode: r.operator_code,
+          asesor: r.operator_name,
+          teamLeader: r.team_leader,
+          descanso: r.descanso,
+          horario: r.horario,
+          days: r.days_data || {},
+        }));
 
     return rawList.map((item) => ({
       ...item,
@@ -1787,81 +1808,117 @@ export default function Planilla({
       {/* PESTAÑA 1: LLENADO DIARIO */}
       {activeTab === 'llenado' && (
         <>
-          <div className="gtl-card">
+          <div className="gtl-card" style={{ width: '100%' }}>
+            {/* FILA 1: Fecha + Respaldo/Fuente + Team Leaders + Buscador flex: 1 */}
             <div
               style={{
                 display: 'flex',
-                justifyContent: 'space-between',
                 alignItems: 'center',
-                flexWrap: 'wrap',
                 gap: '10px',
-                marginBottom: '12px',
+                width: '100%',
+                flexWrap: 'wrap',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                  <Clock size={15} color="var(--accent-Warm)" />
-                  <input
-                    type="date"
-                    className="gtl-input"
-                    style={{ width: 'auto', fontWeight: 700 }}
-                    value={workDate}
-                    onChange={(e) => setWorkDate(e.target.value)}
-                  />
-                  {hasLoadedHoursForDate ? (
-                    <span
-                      className="gtl-badge gtl-badge-green"
-                      style={{ fontSize: '11px', padding: '4px 8px' }}
-                      title="Horas base cargadas desde Carga de Horas (Rusia) para esta fecha"
-                    >
-                      Fuente: Horas Rusia
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      className="gtl-badge gtl-badge-amber"
-                      onClick={() => setActiveTab('horas')}
-                      style={{ fontSize: '11px', padding: '4px 8px', cursor: 'pointer', border: 'none' }}
-                      title="Sin horas cargadas para esta fecha; usando BD3 como respaldo. Clic para cargar horas."
-                    >
-                      Respaldo: BD3 (Cargar horas →)
-                    </button>
-                  )}
-                </div>
-
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                  <Crown size={15} color="var(--accent-Warm)" />
-                  <select
-                    className="gtl-select"
-                    style={{ width: 'auto', minWidth: '190px', fontWeight: 700 }}
-                    value={selectedTL}
-                    onChange={(e) => {
-                      userChangedTLRef.current = true;
-                      setSelectedTL(e.target.value);
-                    }}
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', position: 'relative' }}>
+                <input
+                  ref={dateInputRef}
+                  type="date"
+                  value={workDate}
+                  onChange={(e) => setWorkDate(e.target.value)}
+                  style={{
+                    position: 'absolute',
+                    opacity: 0,
+                    width: 0,
+                    height: 0,
+                    pointerEvents: 'none',
+                  }}
+                  tabIndex={-1}
+                  aria-hidden="true"
+                />
+                <button
+                  type="button"
+                  className="gtl-btn-secondary planilla-date-btn"
+                  onClick={() => {
+                    if (dateInputRef.current?.showPicker) {
+                      dateInputRef.current.showPicker();
+                    } else {
+                      dateInputRef.current?.focus();
+                    }
+                  }}
+                  title="Seleccionar fecha en el calendario"
+                >
+                  <span aria-hidden="true">📅</span>
+                  <span>{formatIsoToDisplayDate(workDate)}</span>
+                </button>
+                {hasLoadedHoursForDate ? (
+                  <span
+                    className="gtl-badge gtl-badge-green"
+                    style={{ fontSize: '11px', padding: '4px 8px', whiteSpace: 'nowrap' }}
+                    title="Horas base cargadas desde Carga de Horas (Rusia) para esta fecha"
                   >
-                    <option value="Todos">Todos los Team Leaders</option>
-                    {teamLeadersList.map((tl) => (
-                      <option key={tl} value={tl}>
-                        {tl}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                    Fuente: Horas Rusia
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="gtl-badge gtl-badge-amber"
+                    onClick={() => setActiveTab('horas')}
+                    style={{ fontSize: '11px', padding: '4px 8px', cursor: 'pointer', border: 'none', whiteSpace: 'nowrap' }}
+                    title="Sin horas cargadas para esta fecha; usando BD3 como respaldo. Clic para cargar horas."
+                  >
+                    Respaldo: BD3 (Cargar horas →)
+                  </button>
+                )}
+              </div>
 
-                <div className="gtl-input-icon-wrap" style={{ minWidth: '195px' }}>
-                  <Search size={14} className="gtl-input-icon" />
-                  <input
-                    type="text"
-                    className="gtl-input gtl-input-with-icon"
-                    placeholder="Buscar asesor o código..."
-                    value={dailySearch}
-                    onChange={(e) => setDailySearch(e.target.value)}
-                  />
-                </div>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <Crown size={15} color="var(--accent-Warm)" />
+                <select
+                  className="gtl-select"
+                  style={{ width: 'auto', minWidth: '190px', fontWeight: 700 }}
+                  value={selectedTL}
+                  onChange={(e) => {
+                    userChangedTLRef.current = true;
+                    setSelectedTL(e.target.value);
+                  }}
+                >
+                  <option value="Todos">Todos los Team Leaders</option>
+                  {teamLeadersList.map((tl) => (
+                    <option key={tl} value={tl}>
+                      {tl}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
+              <div className="gtl-input-icon-wrap" style={{ flex: 1, minWidth: '195px' }}>
+                <Search size={14} className="gtl-input-icon" />
+                <input
+                  type="text"
+                  className="gtl-input gtl-input-with-icon"
+                  placeholder="Buscar asesor o código..."
+                  value={dailySearch}
+                  onChange={(e) => setDailySearch(e.target.value)}
+                  style={{ width: '100%' }}
+                />
+              </div>
+            </div>
+
+            {/* FILA 2: Acciones de grupo (izquierda) | Selección y envío (derecha) */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '10px',
+                width: '100%',
+                marginTop: '10px',
+              }}
+            >
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                 {dailyRows.length > 0 && (
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  <>
                     <div
                       style={{
                         display: 'inline-flex',
@@ -1919,11 +1976,11 @@ export default function Planilla({
                     >
                       <span>⏱️ + Tiempo al Grupo</span>
                     </button>
-                  </div>
+                  </>
                 )}
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginLeft: 'auto' }}>
                 <button
                   type="button"
                   className={`gtl-btn-secondary ${allVisiblePendingSelected ? 'active' : ''}`}
@@ -2007,103 +2064,156 @@ export default function Planilla({
           </div>
 
           <div className="gtl-card">
-            {/* TABLA DE ESCRITORIO (> 1100px) */}
-            <div className="gtl-desktop-planilla-table">
-              <div className="gtl-table-scroll-x">
-                <table className="gtl-table" style={{ width: '100%', tableLayout: 'auto' }}>
-                  <thead>
+            {/* TABLA COMPACTA (escritorio) / TARJETAS DE 2 FILAS (<= 1024px) */}
+            <div className="planilla-daily-wrapper">
+              <table className="gtl-table planilla-daily-table">
+                <thead>
+                  <tr>
+                    <th className="pd-col-check">
+                      <input
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        onChange={handleToggleAllVisible}
+                        title={
+                          allVisibleSelected
+                            ? 'Deseleccionar todos los visibles'
+                            : 'Seleccionar todos los visibles'
+                        }
+                        style={{ width: '16px', height: '16px', cursor: 'pointer' }}
+                      />
+                    </th>
+                    <th
+                      className="pd-col-asesor"
+                      onClick={() => handleSortDaily('operador')}
+                      style={{ cursor: 'pointer', userSelect: 'none' }}
+                    >
+                      Asesor {sortConfig.key === 'operador' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                    </th>
+                    <th
+                      className="pd-col-campaign"
+                      onClick={() => handleSortDaily('campaign')}
+                      style={{ cursor: 'pointer', userSelect: 'none' }}
+                    >
+                      Campaña {sortConfig.key === 'campaign' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                    </th>
+                    <th className="pd-col-turno">Turno / Off</th>
+                    <th
+                      className="pd-col-hr"
+                      onClick={() => handleSortDaily('hr')}
+                      style={{ cursor: 'pointer', userSelect: 'none' }}
+                    >
+                      HR {sortConfig.key === 'hr' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                    </th>
+                    <th
+                      className="pd-col-adic"
+                      onClick={() => handleSortDaily('additionalMinutes')}
+                      style={{ cursor: 'pointer', userSelect: 'none' }}
+                    >
+                      ADIC. (M) {sortConfig.key === 'additionalMinutes' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                    </th>
+                    <th
+                      className="pd-col-planilla"
+                      onClick={() => handleSortDaily('hoursSent')}
+                      style={{ cursor: 'pointer', userSelect: 'none' }}
+                    >
+                      Planilla {sortConfig.key === 'hoursSent' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                    </th>
+                    <th
+                      className="pd-col-he"
+                      onClick={() => handleSortDaily('heHours')}
+                      style={{ cursor: 'pointer', userSelect: 'none' }}
+                    >
+                      HE {sortConfig.key === 'heHours' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                    </th>
+                    <th className="pd-col-obs">OBS</th>
+                    <th
+                      className="pd-col-status"
+                      onClick={() => handleSortDaily('isSent')}
+                      style={{ cursor: 'pointer', userSelect: 'none' }}
+                    >
+                      Estado / Link {sortConfig.key === 'isSent' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loadingDaily ? (
                     <tr>
-                      <th style={{ width: '36px', textAlign: 'center', padding: '10px 6px' }}>
-                        <input
-                          type="checkbox"
-                          checked={allVisibleSelected}
-                          onChange={handleToggleAllVisible}
-                          title={
-                            allVisibleSelected
-                              ? 'Deseleccionar todos los visibles'
-                              : 'Seleccionar todos los visibles'
-                          }
-                          style={{ width: '16px', height: '16px', cursor: 'pointer' }}
-                        />
-                      </th>
-                      <th
-                        onClick={() => handleSortDaily('operador')}
-                        style={{ textAlign: 'left', minWidth: '170px', padding: '10px 8px', cursor: 'pointer', userSelect: 'none' }}
-                      >
-                        Asesor {sortConfig.key === 'operador' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
-                      </th>
-                      <th
-                        onClick={() => handleSortDaily('campaign')}
-                        style={{ textAlign: 'center', minWidth: '112px', padding: '10px 6px', cursor: 'pointer', userSelect: 'none' }}
-                      >
-                        Campaña {sortConfig.key === 'campaign' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
-                      </th>
-                      <th style={{ textAlign: 'center', minWidth: '118px', padding: '10px 6px' }}>Turno / Off</th>
-                      <th
-                        onClick={() => handleSortDaily('hr')}
-                        style={{ textAlign: 'center', width: '74px', padding: '10px 6px', cursor: 'pointer', userSelect: 'none' }}
-                      >
-                        HR {sortConfig.key === 'hr' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
-                      </th>
-                      <th
-                        onClick={() => handleSortDaily('additionalMinutes')}
-                        style={{ textAlign: 'center', width: '82px', padding: '10px 6px', cursor: 'pointer', userSelect: 'none' }}
-                      >
-                        Adic. (min) {sortConfig.key === 'additionalMinutes' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
-                      </th>
-                      <th
-                        onClick={() => handleSortDaily('hoursSent')}
-                        style={{ textAlign: 'center', width: '76px', padding: '10px 6px', cursor: 'pointer', userSelect: 'none' }}
-                      >
-                        Planilla {sortConfig.key === 'hoursSent' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
-                      </th>
-                      <th
-                        onClick={() => handleSortDaily('heHours')}
-                        style={{ textAlign: 'center', width: '58px', padding: '10px 6px', cursor: 'pointer', userSelect: 'none' }}
-                      >
-                        HE {sortConfig.key === 'heHours' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
-                      </th>
-                      <th style={{ textAlign: 'left', minWidth: '150px', padding: '10px 8px' }}>Observación</th>
-                      <th
-                        onClick={() => handleSortDaily('isSent')}
-                        style={{ textAlign: 'center', minWidth: '114px', padding: '10px 6px', cursor: 'pointer', userSelect: 'none' }}
-                      >
-                        Estado / Link {sortConfig.key === 'isSent' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
-                      </th>
+                      <td className="pd-col-empty" colSpan={10} style={{ textAlign: 'center', padding: '26px', color: 'var(--text-secondary)' }}>
+                        Cargando ajustes y envíos del {workDate}...
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {loadingDaily ? (
-                      <tr>
-                        <td colSpan={10} style={{ textAlign: 'center', padding: '26px', color: 'var(--text-secondary)' }}>
-                          Cargando ajustes y envíos del {workDate}...
-                        </td>
-                      </tr>
-                    ) : dailyRows.length === 0 ? (
-                      <tr>
-                        <td colSpan={10} style={{ textAlign: 'center', padding: '26px', color: 'var(--text-secondary)' }}>
-                          No hay operadores para el filtro seleccionado.
-                        </td>
-                      </tr>
-                    ) : (
-                      dailyRows.map((row) => (
+                  ) : dailyRows.length === 0 ? (
+                    <tr>
+                      <td className="pd-col-empty" colSpan={10} style={{ textAlign: 'center', padding: '26px', color: 'var(--text-secondary)' }}>
+                        No hay operadores para el filtro seleccionado.
+                      </td>
+                    </tr>
+                  ) : (
+                    dailyRows.map((row) => {
+                      const numericId = extractOperatorNumericId(row.operatorCode);
+                      const biUrl = numericId
+                        ? `https://bi.2wcall.com/bi/aux-status-operator-activity?operator=${numericId}&timezone=America/Lima&date=${workDate}`
+                        : '';
+                      const hasObs = Boolean(String(row.observation || '').trim());
+
+                      return (
                         <tr key={row.operatorCode}>
-                          <td style={{ textAlign: 'center', padding: '8px 6px' }}>
-                            <input
-                              type="checkbox"
-                              checked={Boolean(selectedCodes[row.operatorCode])}
-                              onChange={(e) =>
-                                setSelectedCodes((prev) => ({
-                                  ...prev,
-                                  [row.operatorCode]: e.target.checked,
-                                }))
-                              }
-                              style={{ width: '16px', height: '16px', cursor: 'pointer' }}
-                            />
+                          <td className="pd-col-check" style={{ textAlign: 'center' }}>
+                            <div
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '5px',
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={Boolean(selectedCodes[row.operatorCode])}
+                                onChange={(e) =>
+                                  setSelectedCodes((prev) => ({
+                                    ...prev,
+                                    [row.operatorCode]: e.target.checked,
+                                  }))
+                                }
+                                style={{ width: '16px', height: '16px', cursor: 'pointer' }}
+                              />
+                              <button
+                                type="button"
+                                disabled={!biUrl}
+                                onClick={() => {
+                                  if (!biUrl) return;
+                                  window.open(biUrl, '_blank', 'noopener,noreferrer');
+                                }}
+                                title={
+                                  biUrl
+                                    ? `Ver actividad en BI 2wcall (${numericId} • ${workDate})`
+                                    : 'Sin ID numérico para abrir BI 2wcall'
+                                }
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  width: '24px',
+                                  height: '24px',
+                                  padding: 0,
+                                  borderRadius: '6px',
+                                  border: '1px solid var(--border-color)',
+                                  background: biUrl ? 'var(--accent-Warm-soft)' : 'transparent',
+                                  color: biUrl ? 'var(--accent-Warm)' : 'var(--text-muted)',
+                                  cursor: biUrl ? 'pointer' : 'not-allowed',
+                                  opacity: biUrl ? 1 : 0.45,
+                                }}
+                              >
+                                <Activity size={13} />
+                              </button>
+                            </div>
                           </td>
 
-                          <td style={{ textAlign: 'left', whiteSpace: 'nowrap', padding: '8px 8px' }}>
-                            <div style={{ fontWeight: 700, fontSize: '13px' }}>{row.operador}</div>
+                          <td className="pd-col-asesor">
+                            <div style={{ fontWeight: 700, fontSize: '12.5px', lineHeight: 1.25 }}>
+                              {row.operador}
+                            </div>
                             <div style={{ fontSize: '11px', fontFamily: 'monospace', color: 'var(--text-muted)' }}>
                               {row.operatorCode}
                               {selectedTL === 'Todos' && ` • ${row.teamLeader}`}
@@ -2111,7 +2221,8 @@ export default function Planilla({
                           </td>
 
                           {/* CAMPAÑA EDITABLE */}
-                          <td style={{ textAlign: 'center', padding: '8px 6px' }}>
+                          <td className="pd-col-campaign">
+                            <span className="planilla-cell-label">Campaña</span>
                             <select
                               className="gtl-select"
                               value={row.campaign}
@@ -2119,10 +2230,10 @@ export default function Planilla({
                                 updateRowEdit(row.operatorCode, { campaign: e.target.value })
                               }
                               style={{
-                                padding: '4px 6px',
-                                fontSize: '11px',
+                                padding: '5px 6px',
+                                fontSize: '12px',
                                 fontWeight: 700,
-                                width: '108px',
+                                width: '100%',
                                 borderColor: !row.campaign ? 'rgba(244, 63, 94, 0.55)' : undefined,
                               }}
                               title="Campaña / País"
@@ -2140,8 +2251,9 @@ export default function Planilla({
                           </td>
 
                           {/* TURNO / OFF EDITABLES */}
-                          <td style={{ textAlign: 'center', padding: '8px 6px' }}>
-                            <div>
+                          <td className="pd-col-turno">
+                            <span className="planilla-cell-label">Turno / Off</span>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', width: '100%' }}>
                               <select
                                 className="gtl-select"
                                 value={row.horario}
@@ -2149,11 +2261,11 @@ export default function Planilla({
                                   updateRowEdit(row.operatorCode, { horario: e.target.value })
                                 }
                                 style={{
-                                  padding: '3px 5px',
-                                  fontSize: '11px',
+                                  padding: '4px 5px',
+                                  fontSize: '11.5px',
                                   fontWeight: 700,
                                   fontFamily: 'monospace',
-                                  width: '108px',
+                                  width: '100%',
                                   borderColor: !row.horario ? 'rgba(244, 63, 94, 0.55)' : undefined,
                                 }}
                                 title="Turno / Horario"
@@ -2168,15 +2280,13 @@ export default function Planilla({
                                   </option>
                                 ))}
                               </select>
-                            </div>
-                            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '3px', fontWeight: 600 }}>
                               <select
                                 className="gtl-select"
                                 value={row.descanso}
                                 onChange={(e) =>
                                   updateRowEdit(row.operatorCode, { descanso: e.target.value })
                                 }
-                                style={{ padding: '2px 4px', fontSize: '11px', width: '108px' }}
+                                style={{ padding: '3px 5px', fontSize: '11px', width: '100%' }}
                                 title="Día de descanso (referencia interna)"
                               >
                                 <option value="">Off: --</option>
@@ -2189,15 +2299,16 @@ export default function Planilla({
                             </div>
                           </td>
 
-                          <td style={{ textAlign: 'center', padding: '8px 6px' }}>
+                          <td className="pd-col-hr">
+                            <span className="planilla-cell-label">HR</span>
                             <input
                               type="text"
                               className="gtl-input"
                               value={row.hrText}
                               onChange={(e) => handleHrChange(row, e.target.value)}
                               style={{
-                                width: '62px',
-                                padding: '4px 5px',
+                                width: '100%',
+                                padding: '5px 4px',
                                 fontSize: '12px',
                                 fontFamily: 'monospace',
                                 textAlign: 'center',
@@ -2206,40 +2317,43 @@ export default function Planilla({
                             />
                           </td>
 
-                          <td style={{ textAlign: 'center', padding: '8px 6px' }}>
-                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                              <input
-                                type="number"
-                                min="0"
-                                step="1"
-                                className="gtl-input"
-                                value={row.additionalMinutesInput}
-                                onChange={(e) =>
-                                  handleAdditionalMinutesChange(row, e.target.value)
-                                }
-                                style={{
-                                  width: '58px',
-                                  padding: '4px 4px',
-                                  fontSize: '12px',
-                                  fontWeight: row.additionalMinutes > 0 ? 700 : 500,
-                                  textAlign: 'center',
-                                }}
-                                title={row.additionalReason || 'Tiempo adicional en minutos'}
-                              />
-                              <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 700 }}>
-                                m
-                              </span>
-                            </div>
+                          <td className="pd-col-adic">
+                            <span className="planilla-cell-label">ADIC. (M)</span>
+                            <input
+                              type="number"
+                              min="0"
+                              step="1"
+                              className="gtl-input"
+                              value={row.additionalMinutesInput}
+                              onChange={(e) =>
+                                handleAdditionalMinutesChange(row, e.target.value)
+                              }
+                              style={{
+                                width: '100%',
+                                padding: '5px 3px',
+                                fontSize: '12px',
+                                fontWeight: row.additionalMinutes > 0 ? 700 : 500,
+                                textAlign: 'center',
+                              }}
+                              title={row.additionalReason || 'Tiempo adicional en minutos'}
+                            />
                           </td>
 
-                          <td style={{ textAlign: 'center', padding: '8px 6px' }}>
+                          <td className="pd-col-planilla">
+                            <span className="planilla-cell-label">Planilla</span>
                             <select
                               className="gtl-select"
                               value={row.hoursSent}
                               onChange={(e) =>
                                 updateRowEdit(row.operatorCode, { hoursSent: e.target.value })
                               }
-                              style={{ padding: '4px 6px', fontSize: '12px', fontWeight: 800, width: '68px' }}
+                              style={{
+                                padding: '5px 4px',
+                                fontSize: '12px',
+                                fontWeight: 800,
+                                width: '100%',
+                                textAlign: 'center',
+                              }}
                             >
                               {PLANILLA_STATUS_OPTIONS.map((opt) => (
                                 <option key={opt || 'empty'} value={opt}>
@@ -2249,7 +2363,8 @@ export default function Planilla({
                             </select>
                           </td>
 
-                          <td style={{ textAlign: 'center', padding: '8px 6px' }}>
+                          <td className="pd-col-he">
+                            <span className="planilla-cell-label">HE</span>
                             <input
                               type="number"
                               min="0"
@@ -2258,31 +2373,43 @@ export default function Planilla({
                               onChange={(e) =>
                                 updateRowEdit(row.operatorCode, { heHours: e.target.value })
                               }
-                              style={{ width: '50px', padding: '4px 4px', fontSize: '12px', textAlign: 'center' }}
+                              style={{ width: '100%', padding: '5px 3px', fontSize: '12px', textAlign: 'center' }}
                             />
                           </td>
 
-                          <td style={{ textAlign: 'left', padding: '8px 8px' }}>
-                            <input
-                              type="text"
-                              className="gtl-input"
-                              placeholder="Observación..."
-                              value={row.observation}
-                              onChange={(e) =>
-                                updateRowEdit(row.operatorCode, { observation: e.target.value })
+                          <td className="pd-col-obs">
+                            <span className="planilla-cell-label">OBS</span>
+                            <button
+                              type="button"
+                              className={`planilla-obs-btn ${hasObs ? 'has-obs' : ''}`}
+                              onClick={() =>
+                                setObsModalRow({
+                                  operatorCode: row.operatorCode,
+                                  operador: row.operador,
+                                })
                               }
-                              style={{ padding: '5px 8px', fontSize: '12px' }}
-                            />
+                              title={hasObs ? row.observation : 'Agregar observación'}
+                            >
+                              📝
+                            </button>
                           </td>
 
-                          <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '8px 6px' }}>
-                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                          <td className="pd-col-status">
+                            <div
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '6px',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
                               {row.isSent ? (
-                                <span className="gtl-badge gtl-badge-green" style={{ fontSize: '11px', padding: '4px 8px' }}>
+                                <span className="gtl-badge gtl-badge-green" style={{ fontSize: '10.5px', padding: '3px 7px' }}>
                                   Enviado ✅
                                 </span>
                               ) : (
-                                <span className="gtl-badge gtl-badge-amber" style={{ fontSize: '11px', padding: '4px 8px' }}>
+                                <span className="gtl-badge gtl-badge-amber" style={{ fontSize: '10.5px', padding: '3px 7px' }}>
                                   Pendiente
                                 </span>
                               )}
@@ -2293,14 +2420,14 @@ export default function Planilla({
                                 onClick={() => handleSingleSubmit(row)}
                                 title="Enviar automáticamente al Google Form de RRHH"
                                 style={{
-                                  padding: '4px 8px',
+                                  padding: '4px 7px',
                                   fontSize: '11px',
                                   display: 'inline-flex',
                                   alignItems: 'center',
-                                  gap: '4px',
+                                  gap: '3px',
                                 }}
                               >
-                                <Send size={12} />
+                                <Send size={11} />
                                 <span>{sendingRowCode === row.operatorCode ? '...' : 'Enviar'}</span>
                               </button>
                               <a
@@ -2309,18 +2436,18 @@ export default function Planilla({
                                 rel="noopener noreferrer"
                                 className="gtl-btn-secondary"
                                 title="Vista previa manual en Google Form"
-                                style={{ padding: '4px 6px', display: 'inline-flex', alignItems: 'center' }}
+                                style={{ padding: '4px 5px', display: 'inline-flex', alignItems: 'center' }}
                               >
-                                <ExternalLink size={13} />
+                                <ExternalLink size={12} />
                               </a>
                             </div>
                           </td>
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
             </div>
 
             {/* TARJETAS EDITABLES EN PANTALLA ANGOSTA / DIVIDIDA (<= 1100px) */}
@@ -3112,13 +3239,13 @@ export default function Planilla({
                                 background: isFull
                                   ? 'var(--badge-green-bg)'
                                   : isShort
-                                  ? 'var(--badge-amber-bg)'
-                                  : undefined,
+                                    ? 'var(--badge-amber-bg)'
+                                    : undefined,
                                 color: isFull
                                   ? 'var(--badge-green-text)'
                                   : isShort
-                                  ? 'var(--badge-amber-text)'
-                                  : 'var(--text-muted)',
+                                    ? 'var(--badge-amber-text)'
+                                    : 'var(--text-muted)',
                               }}
                             >
                               {val || '-'}
@@ -3371,6 +3498,91 @@ export default function Planilla({
           )}
         </>
       )}
+
+      {/* MINI MODAL FLOTANTE PARA EDITAR OBSERVACIÓN */}
+      {obsModalRow && (() => {
+        const activeRow = dailyRows.find((r) => r.operatorCode === obsModalRow.operatorCode);
+        const obsValue = activeRow ? activeRow.observation : '';
+        return (
+          <div
+            onClick={() => setObsModalRow(null)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 1500,
+              background: 'rgba(2, 6, 23, 0.55)',
+              backdropFilter: 'blur(4px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '16px',
+            }}
+          >
+            <div
+              className="gtl-card"
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: '100%',
+                maxWidth: '400px',
+                marginBottom: 0,
+                padding: '16px 18px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: '13px', fontWeight: 800, color: 'var(--text-primary)' }}>
+                    📝 Observación
+                  </div>
+                  <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', fontWeight: 600 }}>
+                    {obsModalRow.operador} • {obsModalRow.operatorCode}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setObsModalRow(null)}
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    color: 'var(--text-muted)',
+                    cursor: 'pointer',
+                    padding: '4px',
+                    display: 'inline-flex',
+                  }}
+                  title="Cerrar"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <textarea
+                className="gtl-input"
+                rows={4}
+                autoFocus
+                placeholder="Escribe una observación para RRHH..."
+                value={obsValue}
+                onChange={(e) =>
+                  updateRowEdit(obsModalRow.operatorCode, { observation: e.target.value })
+                }
+                style={{ width: '100%', resize: 'vertical', fontSize: '13px', lineHeight: 1.45 }}
+              />
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                <button
+                  type="button"
+                  className="gtl-btn-primary"
+                  onClick={() => setObsModalRow(null)}
+                  style={{ padding: '6px 14px', fontSize: '12px' }}
+                >
+                  Listo
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </>
   );
 }
