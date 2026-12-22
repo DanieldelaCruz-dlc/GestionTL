@@ -38,8 +38,7 @@ import {
 } from './utils/readExcel';
 import { parseErrorDate } from './utils/dateUtils';
 import { supabase, isSupabaseConfigured } from './utils/supabaseClient';
-import Operators, { getFlag } from './pages/Operators';
-import TeamLeaders from './pages/TeamLeaders';
+import { getFlag } from './pages/Operators';
 import TablaResultados from './pages/TablaResultados';
 import VentasMes from './pages/VentasMes';
 import Planilla from './pages/Planilla';
@@ -616,8 +615,13 @@ export default function App() {
     setShowReportModal(true);
   };
 
-  // Asegurar vista permitida según rol
+  // Asegurar vista permitida según rol (y bloquear Operadores / Team Leaders para todos)
   useEffect(() => {
+    if (activeView === 'operadores' || activeView === 'teamLeaders') {
+      setActiveView('resultados');
+      setSelectedOperatorCode(null);
+      return;
+    }
     const publicViews = ['resultados', 'ventasMes', 'errores', 'reportes', 'perfil'];
     if (userRole === 'operador') {
       if (!publicViews.includes(activeView)) {
@@ -1643,67 +1647,24 @@ export default function App() {
             )}
           </div>
 
-          {userRole !== 'operador' && (
-            <>
-              <div
-                className={`gtl-nav-item ${
-                  activeView === 'operadores' && !showConfigModal ? 'active' : ''
-                }`}
-                onClick={() => {
-                  setActiveView('operadores');
-                  setSelectedOperatorCode(null);
-                  setShowConfigModal(false);
-                  setMobileMenuOpen(false);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                title="Operadores"
-              >
-                <div className="gtl-nav-item-left">
-                  <Headphones size={17} />
-                  <span className="gtl-nav-text">Operadores</span>
-                </div>
-                <span className="gtl-nav-count">{headerSummary.operadoresCount}</span>
+          {userRole === 'admin' && (
+            <div
+              className={`gtl-nav-item ${
+                activeView === 'usuarios' && !showConfigModal ? 'active' : ''
+              }`}
+              onClick={() => {
+                setActiveView('usuarios');
+                setSelectedOperatorCode(null);
+                setShowConfigModal(false);
+                setMobileMenuOpen(false);
+              }}
+              title="Usuarios"
+            >
+              <div className="gtl-nav-item-left">
+                <Users size={17} />
+                <span className="gtl-nav-text">Usuarios</span>
               </div>
-
-              <div
-                className={`gtl-nav-item ${
-                  activeView === 'teamLeaders' && !showConfigModal ? 'active' : ''
-                }`}
-                onClick={() => {
-                  setActiveView('teamLeaders');
-                  setSelectedOperatorCode(null);
-                  setShowConfigModal(false);
-                  setMobileMenuOpen(false);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                title="Team Leaders"
-              >
-                <div className="gtl-nav-item-left">
-                  <Crown size={17} />
-                  <span className="gtl-nav-text">Team Leaders</span>
-                </div>
-              </div>
-
-              {userRole === 'admin' && (
-                <div
-                  className={`gtl-nav-item ${
-                    activeView === 'usuarios' && !showConfigModal ? 'active' : ''
-                  }`}
-                  onClick={() => {
-                    setActiveView('usuarios');
-                    setSelectedOperatorCode(null);
-                    setShowConfigModal(false);
-                    setMobileMenuOpen(false);
-                  }}
-                  title="Usuarios"
-                >
-                  <div className="gtl-nav-item-left">
-                    <Users size={17} />
-                    <span className="gtl-nav-text">Usuarios</span>
-                  </div>
-                </div>
-              )}
-            </>
+            </div>
           )}
         </nav>
 
@@ -2450,31 +2411,6 @@ export default function App() {
           />
         )}
 
-        {activeView === 'operadores' && userRole !== 'operador' && (
-          <Operators
-            enrichedRecords={roleFilteredRecords}
-            selectedOperatorCode={selectedOperatorCode}
-            setSelectedOperatorCode={setSelectedOperatorCode}
-            userRole={userRole}
-            onReportOrder={openReportOrderModal}
-          />
-        )}
-
-        {activeView === 'operadores' && userRole === 'operador' && (
-          <TablaResultados
-            resultsTableData={resultsTableData}
-            enrichedRecords={enrichedRecords}
-            prevBd3Map={prevBd3Map}
-            teamLeadersList={allTeamLeadersList}
-            defaultTeamLeader={defaultTeamLeaderForResults}
-            currentOperatorCode={currentOperatorCode}
-            userRole={userRole}
-            resetTrigger={resultsResetTrigger}
-            lastSyncTime={lastSyncTime}
-            onReportOrder={openReportOrderModal}
-          />
-        )}
-
         {activeView === 'reportes' && (
           <Reportes
             userRole={userRole}
@@ -2486,18 +2422,6 @@ export default function App() {
             onOpenReportModal={() => openReportOrderModal()}
             onReportsChanged={loadReportsBadgeCount}
             realtimeRefreshKey={reportsRealtimeKey}
-          />
-        )}
-
-        {activeView === 'teamLeaders' && userRole !== 'operador' && (
-          <TeamLeaders
-            enrichedRecords={roleFilteredRecords}
-            onInspectOrders={(payload) => {
-              if (payload?.scopeFilters?.usuario) {
-                setSelectedOperatorCode(payload.scopeFilters.usuario);
-                setActiveView('operadores');
-              }
-            }}
           />
         )}
 

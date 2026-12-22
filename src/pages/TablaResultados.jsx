@@ -16,7 +16,6 @@ import {
   X,
 } from 'lucide-react';
 import { getFlag } from './Operators';
-import OperatorOrdersView from '../components/OperatorOrdersView';
 import { supabase } from '../utils/supabaseClient';
 
 const REASON_OPTIONS = [
@@ -79,20 +78,16 @@ function getTodayIsoDate() {
 
 export default function TablaResultados({
   resultsTableData = [],
-  enrichedRecords = [],
   prevBd3Map = {},
   teamLeadersList = [],
   defaultTeamLeader = 'Todos',
   currentOperatorCode = '',
   userRole = 'admin',
-  resetTrigger = 0,
   lastSyncTime = '',
-  onReportOrder,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCampaign, setSelectedCampaign] = useState('Todas');
   const [selectedTL, setSelectedTL] = useState(defaultTeamLeader || 'Todos');
-  const [selectedOperatorRow, setSelectedOperatorRow] = useState(null);
   const userChangedTLRef = useRef(false);
 
   // Ordenamiento por clic en encabezados
@@ -109,7 +104,6 @@ export default function TablaResultados({
   const [savingBulk, setSavingBulk] = useState(false);
   const [bulkNotice, setBulkNotice] = useState({ type: '', text: '' });
   const canEditTime = userRole === 'admin' || userRole === 'tl';
-  const canInspectOrders = String(userRole || '').toLowerCase() !== 'operador';
 
   const commitMinutesDraft = (row) => {
     const raw = draftMinutesMap[row.codeUpper];
@@ -193,10 +187,6 @@ export default function TablaResultados({
       setSavingBulk(false);
     }
   };
-
-  useEffect(() => {
-    setSelectedOperatorRow(null);
-  }, [resetTrigger]);
 
   useEffect(() => {
     if (!userChangedTLRef.current && defaultTeamLeader) {
@@ -474,14 +464,6 @@ export default function TablaResultados({
     return sortDir === 'asc' ? ' ▲' : ' ▼';
   };
 
-  const selectedOperatorOrders = useMemo(() => {
-    if (!selectedOperatorRow?.usuario) return [];
-    const targetCode = String(selectedOperatorRow.usuario).trim().toUpperCase();
-    return enrichedRecords.filter(
-      (r) => String(r.usuario || '').trim().toUpperCase() === targetCode
-    );
-  }, [selectedOperatorRow, enrichedRecords]);
-
   const getGoalBadgeClass = (ventas, meta, faltante) => {
     if (meta <= 0 && ventas <= 0) return 'gtl-badge-amber';
     if (faltante <= 0 || (meta > 0 && ventas >= meta)) return 'gtl-badge-green';
@@ -494,20 +476,6 @@ export default function TablaResultados({
     if (diffVsGrupo <= -5) return 'gtl-badge-amber';
     return 'gtl-badge-green';
   };
-
-  if (selectedOperatorRow && canInspectOrders) {
-    return (
-      <OperatorOrdersView
-        operatorCode={selectedOperatorRow.usuario}
-        operatorMeta={selectedOperatorRow}
-        records={selectedOperatorOrders}
-        userRole={userRole}
-        onBack={() => setSelectedOperatorRow(null)}
-        backLabel="← Volver a Tabla de Resultados"
-        onReportOrder={onReportOrder}
-      />
-    );
-  }
 
   return (
     <>
@@ -854,20 +822,6 @@ export default function TablaResultados({
                       return (
                         <tr
                           key={`${row.usuario || 'row'}_${idx}`}
-                          className={canInspectOrders ? 'clickable-row' : undefined}
-                          onClick={
-                            canInspectOrders
-                              ? () => {
-                                setSelectedOperatorRow(row);
-                                window.scrollTo({ top: 0, behavior: 'smooth' });
-                              }
-                              : undefined
-                          }
-                          title={
-                            canInspectOrders
-                              ? `Ver órdenes de ${row.operador || row.usuario}`
-                              : undefined
-                          }
                           style={{
                             ...(isOwnRow
                               ? {
@@ -875,23 +829,13 @@ export default function TablaResultados({
                                 boxShadow: 'inset 3px 0 0 var(--accent-Warm)',
                               }
                               : {}),
-                            cursor: canInspectOrders ? 'pointer' : 'default',
+                            cursor: 'default',
                           }}
                         >
                           {/* 1. ASESOR + CAMPAÑA + CÓDIGO FUSIONADOS */}
                           <td style={{ fontWeight: 700, textAlign: 'left', minWidth: '220px', whiteSpace: 'nowrap' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                              <span
-                                style={
-                                  canInspectOrders
-                                    ? {
-                                      textDecoration: 'underline',
-                                      textDecorationColor: 'var(--accent-Warm)',
-                                      textUnderlineOffset: '3px',
-                                    }
-                                    : undefined
-                                }
-                              >
+                              <span style={{ textDecoration: 'none' }}>
                                 {row.operador || row.usuario || '-'}
                               </span>
                               {isOwnRow && (
@@ -1271,14 +1215,6 @@ export default function TablaResultados({
                 return (
                   <div
                     key={`card_${row.usuario || 'row'}_${idx}`}
-                    onClick={
-                      canInspectOrders
-                        ? () => {
-                          setSelectedOperatorRow(row);
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                        }
-                        : undefined
-                    }
                     style={{
                       borderRadius: '12px',
                       border: isOwnRow
@@ -1291,7 +1227,7 @@ export default function TablaResultados({
                       display: 'flex',
                       flexDirection: 'column',
                       gap: '10px',
-                      cursor: canInspectOrders ? 'pointer' : 'default',
+                      cursor: 'default',
                     }}
                   >
                     {/* Fila superior: Asesor + Ventas/Meta & % Approve */}
@@ -1310,9 +1246,7 @@ export default function TablaResultados({
                             style={{
                               fontSize: '14px',
                               color: 'var(--text-primary)',
-                              textDecoration: canInspectOrders ? 'underline' : 'none',
-                              textDecorationColor: 'var(--accent-Warm)',
-                              textUnderlineOffset: '3px',
+                              textDecoration: 'none',
                             }}
                           >
                             {row.operador || row.usuario || '-'}

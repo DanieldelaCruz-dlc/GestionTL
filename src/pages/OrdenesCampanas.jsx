@@ -132,6 +132,56 @@ function formatIsoToPeruHHMM(isoStr) {
   }
 }
 
+function getPositiveMinMax(values) {
+  let min = Infinity;
+  let max = 0;
+  values.forEach((v) => {
+    if (v !== null && v !== undefined && !Number.isNaN(v) && v > 0) {
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+  });
+  return {
+    min: min === Infinity ? 0 : min,
+    max,
+  };
+}
+
+function getPastelBlueStyle(value, minVal, maxVal, isDark) {
+  const border = isDark
+    ? '1px solid rgba(255, 255, 255, 0.08)'
+    : '1px solid rgba(255, 255, 255, 0.6)';
+
+  if (value === null || value === undefined || Number.isNaN(value)) {
+    return { border };
+  }
+
+  if (value <= 0 || maxVal <= 0) {
+    return {
+      background: isDark ? 'rgba(125, 211, 252, 0.06)' : '#f4f9fd',
+      border,
+      fontWeight: 500,
+    };
+  }
+
+  const intensity =
+    minVal === maxVal ? 0.45 : Math.min(1, Math.pow(value / maxVal, 0.7));
+
+  const background = isDark
+    ? `rgba(125, 211, 252, ${(0.1 + intensity * 0.24).toFixed(2)})`
+    : `hsl(206, 72%, ${Math.round(95 - intensity * 23)}%)`;
+
+  const color = isDark ? '#e0f2fe' : '#0c4a6e';
+  const fontWeight = intensity >= 0.7 ? 700 : 600;
+
+  return {
+    background,
+    color,
+    fontWeight,
+    border,
+  };
+}
+
 function getPeruTimeHHMM() {
   try {
     return new Intl.DateTimeFormat('es-PE', {
@@ -304,6 +354,19 @@ export default function OrdenesCampanas({
   const [stuckOrdersDate, setStuckOrdersDate] = useState(() => getPeruIsoDate());
   const [stuckCountryId, setStuckCountryId] = useState(39);
   const stuckDateInputRef = useRef(null);
+  const [isDark, setIsDark] = useState(
+    () => typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === 'dark'
+  );
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+    const target = document.documentElement;
+    const observer = new MutationObserver(() => {
+      setIsDark(target.getAttribute('data-theme') === 'dark');
+    });
+    observer.observe(target, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
+  }, []);
 
   // Estado compartido en Supabase (public.ordenes_campanas_state, id='global')
   const [queuesData, setQueuesData] = useState(() => {
@@ -941,6 +1004,11 @@ export default function OrdenesCampanas({
 
                 const grandTotal = totalOrLi + totalOrBl;
 
+                const orLiRange = getPositiveMinMax(levelRows.map((lr) => lr.found?.orLi));
+                const orBlRange = getPositiveMinMax(levelRows.map((lr) => lr.found?.orBl));
+                const opAsRange = getPositiveMinMax(levelRows.map((lr) => lr.found?.opAs));
+                const opGeRange = getPositiveMinMax(levelRows.map((lr) => lr.found?.opGe));
+
                 return (
                   <div
                     key={countryName}
@@ -1018,13 +1086,34 @@ export default function OrdenesCampanas({
                               <td style={{ padding: '5px 6px', whiteSpace: 'nowrap', fontWeight: 600 }}>
                                 {lr.label}
                               </td>
-                              <td style={{ textAlign: 'center', padding: '5px 6px', whiteSpace: 'nowrap', fontWeight: 700 }}>
+                              <td
+                                style={{
+                                  textAlign: 'center',
+                                  padding: '5px 6px',
+                                  whiteSpace: 'nowrap',
+                                  ...getPastelBlueStyle(f ? f.orLi : null, orLiRange.min, orLiRange.max, isDark),
+                                }}
+                              >
                                 {f ? f.orLi : '-'}
                               </td>
-                              <td style={{ textAlign: 'center', padding: '5px 6px', whiteSpace: 'nowrap' }}>
+                              <td
+                                style={{
+                                  textAlign: 'center',
+                                  padding: '5px 6px',
+                                  whiteSpace: 'nowrap',
+                                  ...getPastelBlueStyle(f ? f.orBl : null, orBlRange.min, orBlRange.max, isDark),
+                                }}
+                              >
                                 {f ? f.orBl : '-'}
                               </td>
-                              <td style={{ textAlign: 'center', padding: '5px 6px', whiteSpace: 'nowrap' }}>
+                              <td
+                                style={{
+                                  textAlign: 'center',
+                                  padding: '5px 6px',
+                                  whiteSpace: 'nowrap',
+                                  ...getPastelBlueStyle(f ? f.opAs : null, opAsRange.min, opAsRange.max, isDark),
+                                }}
+                              >
                                 {noOps ? (
                                   <span
                                     className="gtl-badge gtl-badge-red"
@@ -1036,7 +1125,14 @@ export default function OrdenesCampanas({
                                   f.opAs
                                 )}
                               </td>
-                              <td style={{ textAlign: 'center', padding: '5px 6px', whiteSpace: 'nowrap' }}>
+                              <td
+                                style={{
+                                  textAlign: 'center',
+                                  padding: '5px 6px',
+                                  whiteSpace: 'nowrap',
+                                  ...getPastelBlueStyle(f ? f.opGe : null, opGeRange.min, opGeRange.max, isDark),
+                                }}
+                              >
                                 {f && f.opGe !== null ? f.opGe : '-'}
                               </td>
                             </tr>
@@ -1127,37 +1223,73 @@ export default function OrdenesCampanas({
                     </tr>
                   </thead>
                   <tbody>
-                    {POST_SALE_QUEUES.map((psName) => {
-                      const f = queuesMap.get(normalizeQueueName(psName));
-                      const noOps = !f || f.opAs === null || f.opAs === 0;
-                      return (
-                        <tr key={psName}>
-                          <td style={{ padding: '6px 10px', fontWeight: 700 }}>{psName}</td>
-                          <td style={{ textAlign: 'center', fontWeight: 700 }}>
-                            {f ? f.orLi : '-'}
-                          </td>
-                          <td style={{ textAlign: 'center' }}>{f ? f.orBl : '-'}</td>
-                          <td style={{ textAlign: 'center' }}>
-                            {noOps ? (
-                              <span
-                                className="gtl-badge gtl-badge-red"
-                                style={{ fontSize: '10px', padding: '2px 6px' }}
-                              >
-                                Sin ops
-                              </span>
-                            ) : (
-                              f.opAs
-                            )}
-                          </td>
-                          <td style={{ textAlign: 'center' }}>
-                            {f && f.opGe !== null ? f.opGe : '-'}
-                          </td>
-                          <td style={{ textAlign: 'center', fontWeight: 800, color: 'var(--accent-Warm)' }}>
-                            {f ? f.orLi + f.orBl : '-'}
-                          </td>
-                        </tr>
-                      );
-                    })}
+                    {(() => {
+                      const psRows = POST_SALE_QUEUES.map((psName) => ({
+                        psName,
+                        f: queuesMap.get(normalizeQueueName(psName)),
+                      }));
+                      const psOrLiRange = getPositiveMinMax(psRows.map((r) => r.f?.orLi));
+                      const psOrBlRange = getPositiveMinMax(psRows.map((r) => r.f?.orBl));
+                      const psOpAsRange = getPositiveMinMax(psRows.map((r) => r.f?.opAs));
+                      const psOpGeRange = getPositiveMinMax(psRows.map((r) => r.f?.opGe));
+
+                      return psRows.map(({ psName, f }) => {
+                        const noOps = !f || f.opAs === null || f.opAs === 0;
+                        return (
+                          <tr key={psName}>
+                            <td style={{ padding: '6px 10px', fontWeight: 700 }}>{psName}</td>
+                            <td
+                              style={{
+                                textAlign: 'center',
+                                padding: '6px 8px',
+                                ...getPastelBlueStyle(f ? f.orLi : null, psOrLiRange.min, psOrLiRange.max, isDark),
+                              }}
+                            >
+                              {f ? f.orLi : '-'}
+                            </td>
+                            <td
+                              style={{
+                                textAlign: 'center',
+                                padding: '6px 8px',
+                                ...getPastelBlueStyle(f ? f.orBl : null, psOrBlRange.min, psOrBlRange.max, isDark),
+                              }}
+                            >
+                              {f ? f.orBl : '-'}
+                            </td>
+                            <td
+                              style={{
+                                textAlign: 'center',
+                                padding: '6px 8px',
+                                ...getPastelBlueStyle(f ? f.opAs : null, psOpAsRange.min, psOpAsRange.max, isDark),
+                              }}
+                            >
+                              {noOps ? (
+                                <span
+                                  className="gtl-badge gtl-badge-red"
+                                  style={{ fontSize: '10px', padding: '2px 6px' }}
+                                >
+                                  Sin ops
+                                </span>
+                              ) : (
+                                f.opAs
+                              )}
+                            </td>
+                            <td
+                              style={{
+                                textAlign: 'center',
+                                padding: '6px 8px',
+                                ...getPastelBlueStyle(f ? f.opGe : null, psOpGeRange.min, psOpGeRange.max, isDark),
+                              }}
+                            >
+                              {f && f.opGe !== null ? f.opGe : '-'}
+                            </td>
+                            <td style={{ textAlign: 'center', fontWeight: 800, color: 'var(--accent-Warm)' }}>
+                              {f ? f.orLi + f.orBl : '-'}
+                            </td>
+                          </tr>
+                        );
+                      });
+                    })()}
                   </tbody>
                 </table>
               </div>
