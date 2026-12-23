@@ -25,6 +25,8 @@ import {
   Flag,
   Bell,
   Layers,
+  ExternalLink,
+  ChevronDown,
 } from 'lucide-react';
 import {
   readExcel,
@@ -50,6 +52,10 @@ import Usuarios from './pages/Usuarios';
 import Login from './pages/Login';
 import ImportHoursCard from './components/ImportHoursCard';
 import ReportOrderModal from './components/ReportOrderModal';
+import ToolsDrawer, {
+  DEFAULT_APP_RESOURCES,
+  normalizeAppResources,
+} from './components/ToolsDrawer';
 import './App.css';
 
 const DEFAULT_SHEET_URL =
@@ -346,6 +352,12 @@ export default function App() {
   const customBgInputRef = useRef(null);
   const bgMenuRef = useRef(null);
 
+  // Accesos globales: Formularios + Herramientas
+  const [appResources, setAppResources] = useState(DEFAULT_APP_RESOURCES);
+  const [showFormsMenu, setShowFormsMenu] = useState(false);
+  const [showToolsDrawer, setShowToolsDrawer] = useState(false);
+  const formsMenuRef = useRef(null);
+
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
@@ -355,9 +367,34 @@ export default function App() {
       if (bgMenuRef.current && !bgMenuRef.current.contains(e.target)) {
         setShowBgMenu(false);
       }
+      if (formsMenuRef.current && !formsMenuRef.current.contains(e.target)) {
+        setShowFormsMenu(false);
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    let cancelled = false;
+    supabase
+      .from('app_resources')
+      .select('*')
+      .eq('id', 'global')
+      .single()
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (!error && data) {
+          setAppResources(normalizeAppResources(data));
+        }
+      })
+      .catch(() => {
+        // Fallback silencioso a datos precargados
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Autenticación y Perfil Supabase
@@ -1853,6 +1890,72 @@ export default function App() {
               <span>Reportar Orden</span>
             </button>
 
+            <div ref={formsMenuRef} style={{ position: 'relative', zIndex: 1001 }}>
+              <button
+                type="button"
+                className="gtl-theme-btn"
+                onClick={() => setShowFormsMenu((v) => !v)}
+                title="Abrir formularios de ventas"
+                style={{ padding: '7px 12px', fontSize: '12px', gap: '6px' }}
+              >
+                <span>📝 Formularios</span>
+                <ChevronDown size={13} style={{ opacity: 0.75 }} />
+              </button>
+
+              {showFormsMenu && (
+                <div
+                  className="gtl-solid-dropdown"
+                  style={{
+                    position: 'absolute',
+                    left: 0,
+                    top: 'calc(100% + 8px)',
+                    zIndex: 1001,
+                    minWidth: '220px',
+                    borderRadius: '10px',
+                    padding: '6px',
+                  }}
+                >
+                  {(appResources.forms || []).map((formItem) => {
+                    const url = String(formItem.url || '').trim();
+                    const hasUrl = /^https?:\/\/.+/i.test(url);
+                    return (
+                      <button
+                        key={formItem.id || formItem.label}
+                        type="button"
+                        className="gtl-forms-dropdown-item"
+                        disabled={!hasUrl}
+                        onClick={() => {
+                          if (!hasUrl) return;
+                          window.open(url, '_blank', 'noopener,noreferrer');
+                          setShowFormsMenu(false);
+                        }}
+                      >
+                        <span>
+                          {formItem.flag ? `${formItem.flag} ` : ''}
+                          {formItem.label}
+                        </span>
+                        {hasUrl ? (
+                          <ExternalLink size={13} style={{ flexShrink: 0, opacity: 0.7 }} />
+                        ) : (
+                          <span className="gtl-tools-pending-badge">Pendiente</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className="gtl-theme-btn"
+              onClick={() => setShowToolsDrawer(true)}
+              title="Abrir panel de herramientas, objeciones y protocolos"
+              style={{ padding: '7px 12px', fontSize: '12px', gap: '6px' }}
+            >
+              <span>🧰 Herramientas</span>
+            </button>
+
             {userRole !== 'operador' && (
               <span className="gtl-pill">
                 {headerSummary.leads} Leads | Check Global: ${headerSummary.checkUsd.toFixed(2)} USD
@@ -2486,6 +2589,14 @@ export default function App() {
           }}
         />
       )}
+
+      <ToolsDrawer
+        open={showToolsDrawer}
+        onClose={() => setShowToolsDrawer(false)}
+        resources={appResources}
+        onResourcesSaved={(nextResources) => setAppResources(normalizeAppResources(nextResources))}
+        canEdit={userRole === 'admin' || userRole === 'tl'}
+      />
 
       {realtimeToast && (
         <div
