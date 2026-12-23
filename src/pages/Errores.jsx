@@ -30,6 +30,21 @@ import OrderIdButton from '../components/OrderIdButton';
 import ResponsiveErrorCards from '../components/ResponsiveErrorCards';
 import { parseErrorDate } from '../utils/dateUtils';
 
+function getBonusDiscount(errorCount) {
+  const count = Number(errorCount) || 0;
+  if (count < 3) return null;
+  if (count <= 5) {
+    return { label: '-10% bono', color: '#d97706', bg: 'rgba(245, 158, 11, 0.16)' };
+  }
+  if (count <= 10) {
+    return { label: '-25% bono', color: '#ea580c', bg: 'rgba(249, 115, 22, 0.18)' };
+  }
+  if (count <= 24) {
+    return { label: '-50% bono', color: '#c2410c', bg: 'rgba(234, 88, 12, 0.22)' };
+  }
+  return { label: '-100% (Pérdida total)', color: '#dc2626', bg: 'rgba(220, 38, 38, 0.22)' };
+}
+
 const MONTHS = [
   { value: 0, label: 'ENERO' },
   { value: 1, label: 'FEBRERO' },
@@ -561,6 +576,78 @@ export default function Errores({
           </div>
         </div>
 
+        {/* ESCALA OFICIAL DE DESCUENTO AL BONO POR ERRORES */}
+        <div className="gtl-card" style={{ padding: '12px 16px', marginBottom: '14px' }}>
+          <div style={{ fontSize: '13px', fontWeight: 800, marginBottom: '10px', textTransform: 'uppercase' }}>
+            ⚠️ Escala de Descuento al Bono — Operadores (Aplica únicamente a errores de Verificación)
+          </div>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+              gap: '10px',
+            }}
+          >
+            {[
+              {
+                range: '3 a 5 errores',
+                desc: '10% de descuento',
+                bg: 'rgba(245, 158, 11, 0.14)',
+                border: '#f59e0b',
+                accent: '#d97706',
+              },
+              {
+                range: '6 a 10 errores',
+                desc: '25% de descuento',
+                bg: 'rgba(249, 115, 22, 0.16)',
+                border: '#f97316',
+                accent: '#ea580c',
+              },
+              {
+                range: '11 a 24 errores',
+                desc: '50% de descuento',
+                bg: 'rgba(234, 88, 12, 0.20)',
+                border: '#ea580c',
+                accent: '#c2410c',
+              },
+              {
+                range: '25 o más errores',
+                desc: '100% (pérdida total)',
+                bg: 'rgba(220, 38, 38, 0.22)',
+                border: '#dc2626',
+                accent: '#dc2626',
+                bold: true,
+              },
+            ].map((lvl) => (
+              <div
+                key={lvl.range}
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: '10px',
+                  background: lvl.bg,
+                  border: `1px solid ${lvl.border}`,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px',
+                }}
+              >
+                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                  {lvl.range}
+                </span>
+                <span
+                  style={{
+                    fontSize: '13px',
+                    fontWeight: lvl.bold ? 800 : 700,
+                    color: lvl.accent,
+                  }}
+                >
+                  {lvl.desc}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
         {/* 4 TARJETAS KPI COMPACTAS (RESPETAN FILTRO ACTIVO) */}
         <div className="gtl-kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))' }}>
           <div className="gtl-kpi-card" style={{ padding: '12px 14px' }}>
@@ -963,17 +1050,40 @@ export default function Errores({
                             <td style={{ textAlign: 'center' }}>{op.tipificacion}</td>
                             <td style={{ textAlign: 'center' }}>{op.verificacion}</td>
                             <td style={{ textAlign: 'center' }}>
-                              <span
-                                className={`gtl-badge ${
-                                  op.totalFallos > 5
-                                    ? 'gtl-badge-red'
-                                    : op.totalFallos > 0
-                                    ? 'gtl-badge-amber'
-                                    : 'gtl-badge-green'
-                                }`}
-                              >
-                                {op.totalFallos}
-                              </span>
+                              {(() => {
+                                const bonusDiscount = getBonusDiscount(op.verificacion);
+                                return (
+                                  <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
+                                    <span
+                                      className={`gtl-badge ${
+                                        op.totalFallos > 5
+                                          ? 'gtl-badge-red'
+                                          : op.totalFallos > 0
+                                          ? 'gtl-badge-amber'
+                                          : 'gtl-badge-green'
+                                      }`}
+                                    >
+                                      {op.totalFallos}
+                                    </span>
+                                    {bonusDiscount && (
+                                      <span
+                                        title={`Basado en ${op.verificacion} errores de Verificación (Auditoría y Tipificación no descuentan al operador)`}
+                                        style={{
+                                          fontSize: '10px',
+                                          fontWeight: 800,
+                                          padding: '1px 6px',
+                                          borderRadius: '999px',
+                                          background: bonusDiscount.bg,
+                                          color: bonusDiscount.color,
+                                          whiteSpace: 'nowrap',
+                                        }}
+                                      >
+                                        {bonusDiscount.label}
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </td>
                           </tr>
                         );
