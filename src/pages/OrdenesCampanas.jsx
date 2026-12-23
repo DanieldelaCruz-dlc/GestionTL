@@ -1684,6 +1684,59 @@ export default function OrdenesCampanas({
             </div>
           )}
 
+          {/* 2. USUARIOS Y COLAS */}
+          <div className="gtl-card">
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '8px',
+                marginBottom: '10px',
+              }}
+            >
+              <div>
+                <strong style={{ fontSize: '15px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                  <Users size={16} color="var(--accent-Warm)" />
+                  <span>2. Filas de los operadores (queue/user/index)</span>
+                </strong>
+                <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                  {Object.keys(usersQueuesObj).length > 0
+                    ? `Cargados actualmente: ${Object.keys(usersQueuesObj).length} usuarios${sharedUpdatedAt ? ` (${formatIsoToPeruHHMM(sharedUpdatedAt)} hrs)` : ''
+                    }`
+                    : 'Aún no hay colas de usuarios cargadas.'}
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  className="gtl-btn-secondary"
+                  onClick={() => setRawUsersText('')}
+                >
+                  Limpiar
+                </button>
+                <button
+                  type="button"
+                  className="gtl-btn-primary"
+                  onClick={handleProcessUsersQueues}
+                  disabled={!rawUsersText.trim()}
+                >
+                  Procesar y Guardar
+                </button>
+              </div>
+            </div>
+
+            <textarea
+              className="gtl-input"
+              rows={6}
+              placeholder="Pega aquí la tabla completa copiada desde 2wcall Usuarios y Colas (queue/user/index)..."
+              value={rawUsersText}
+              onChange={(e) => setRawUsersText(e.target.value)}
+              style={{ fontFamily: 'monospace', fontSize: '12px', resize: 'vertical' }}
+            />
+          </div>
+
           {/* 1. CONTROL DE COLAS */}
           <div className="gtl-card">
             <div
@@ -1786,59 +1839,6 @@ export default function OrdenesCampanas({
                 )}
               </div>
             )}
-          </div>
-
-          {/* 2. USUARIOS Y COLAS */}
-          <div className="gtl-card">
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: '8px',
-                marginBottom: '10px',
-              }}
-            >
-              <div>
-                <strong style={{ fontSize: '15px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                  <Users size={16} color="var(--accent-Warm)" />
-                  <span>2. Filas de los operadores (queue/user/index)</span>
-                </strong>
-                <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                  {Object.keys(usersQueuesObj).length > 0
-                    ? `Cargados actualmente: ${Object.keys(usersQueuesObj).length} usuarios${sharedUpdatedAt ? ` (${formatIsoToPeruHHMM(sharedUpdatedAt)} hrs)` : ''
-                    }`
-                    : 'Aún no hay colas de usuarios cargadas.'}
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <button
-                  type="button"
-                  className="gtl-btn-secondary"
-                  onClick={() => setRawUsersText('')}
-                >
-                  Limpiar
-                </button>
-                <button
-                  type="button"
-                  className="gtl-btn-primary"
-                  onClick={handleProcessUsersQueues}
-                  disabled={!rawUsersText.trim()}
-                >
-                  Procesar y Guardar
-                </button>
-              </div>
-            </div>
-
-            <textarea
-              className="gtl-input"
-              rows={6}
-              placeholder="Pega aquí la tabla completa copiada desde 2wcall Usuarios y Colas (queue/user/index)..."
-              value={rawUsersText}
-              onChange={(e) => setRawUsersText(e.target.value)}
-              style={{ fontFamily: 'monospace', fontSize: '12px', resize: 'vertical' }}
-            />
           </div>
         </div>
       )}
