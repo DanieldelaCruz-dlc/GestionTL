@@ -347,6 +347,169 @@ function formatHMSToHHMM(hms) {
   return `${String(parts[0]).padStart(2, '0')}:${String(parts[1]).padStart(2, '0')}`;
 }
 
+const BI_2WCALL_URL = 'https://bi.2wcall.com/l/66';
+const CC_PERU_HOURS_URL =
+  'https://docs.google.com/spreadsheets/d/1-DN5tE-GyolCxlpdwuvlYkW2MTZH6fBOBbQICdlVHAk/edit?pli=1&gid=1773910772#gid=1773910772';
+const RUSIA_OPS_STORAGE_KEY = 'gtl_rusia_operators_list';
+
+function buildIsoDateRange(startIso, endIso) {
+  if (!startIso && !endIso) return [];
+  let s = startIso || endIso;
+  let e = endIso || startIso;
+  if (s > e) {
+    const tmp = s;
+    s = e;
+    e = tmp;
+  }
+  const m1 = String(s).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const m2 = String(e).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m1 || !m2) return [s];
+
+  const cur = new Date(Date.UTC(Number(m1[1]), Number(m1[2]) - 1, Number(m1[3]), 12));
+  const end = new Date(Date.UTC(Number(m2[1]), Number(m2[2]) - 1, Number(m2[3]), 12));
+  const dates = [];
+  let guard = 0;
+  while (cur <= end && guard < 120) {
+    const y = cur.getUTCFullYear();
+    const m = String(cur.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(cur.getUTCDate()).padStart(2, '0');
+    dates.push(`${y}-${m}-${d}`);
+    cur.setUTCDate(cur.getUTCDate() + 1);
+    guard += 1;
+  }
+  return dates;
+}
+
+function formatIsoShortDM(iso) {
+  const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return String(iso || '');
+  return `${m[3]}/${m[2]}`;
+}
+
+function cleanBiTimeValue(rawVal) {
+  if (typeof rawVal === 'number' && rawVal > 0 && rawVal < 1) {
+    const totalSec = Math.round(rawVal * 86400);
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+  const str = String(rawVal ?? '').trim();
+  if (!str || str === '-' || str === '0') return '';
+  const match = str.match(/^(\d{1,3}):(\d{1,2})(?::(\d{1,2}))?$/);
+  if (!match) return '';
+  const h = parseInt(match[1], 10);
+  const m = parseInt(match[2], 10);
+  const s = match[3] !== undefined ? parseInt(match[3], 10) : 0;
+  if (h === 0 && m === 0 && s === 0) return '';
+  return match[3] !== undefined
+    ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+    : `${h}:${String(m).padStart(2, '0')}`;
+}
+
+function cleanBiCallsValue(rawVal) {
+  if (typeof rawVal === 'number' && Number.isFinite(rawVal)) {
+    return rawVal > 0 ? String(Math.round(rawVal)) : '';
+  }
+  const str = String(rawVal ?? '').trim();
+  if (!str || str === '-' || str === '0') return '';
+  const digits = str.replace(/[,\s.]/g, '');
+  if (!/^\d+$/.test(digits)) return '';
+  const num = parseInt(digits, 10);
+  return num > 0 ? String(num) : '';
+}
+
+function parseBiBdhMetrics(rawRows, defaultDate) {
+  const byDate = {};
+  const datesSet = new Set();
+  const opsSet = new Set();
+  const supabaseMap = new Map();
+  const supabaseHoursOnlyMap = new Map();
+  let recordsCount = 0;
+
+  if (!rawRows || rawRows.length === 0) {
+    return {
+      byDate,
+      dates: [],
+      operatorsCount: 0,
+      recordsCount: 0,
+      supabaseRecords: [],
+      supabaseHoursOnlyRecords: [],
+    };
+  }
+
+  let currentDate = defaultDate || '';
+
+  for (let r = 0; r < rawRows.length; r++) {
+    const row = rawRows[r];
+    if (!Array.isArray(row) || row.length === 0) continue;
+
+    // Detectar fila de fecha YYYY-MM-DD
+    for (let c = 0; c < row.length; c++) {
+      const dateMatch = String(row[c] || '').match(/\b(20\d{2}-\d{2}-\d{2})\b/);
+      if (dateMatch) {
+        currentDate = dateMatch[1];
+        break;
+      }
+    }
+
+    // Buscar columna del código de operador
+    let opCol = -1;
+    let opCode = '';
+    for (let c = 0; c < Math.min(row.length, 4); c++) {
+      const code = normalizeHoursOpCode(row[c]);
+      if (code) {
+        opCol = c;
+        opCode = code;
+        break;
+      }
+    }
+    if (!opCode || !currentDate) continue;
+
+    const hours = cleanBiTimeValue(row[opCol + 1]);
+    const calls = cleanBiCallsValue(row[opCol + 2]);
+    const save = cleanBiTimeValue(row[opCol + 6]);
+
+    // Si la fila no trae ninguna de las 3 métricas, ignorarla
+    if (!hours && !calls && !save) continue;
+
+    if (!byDate[currentDate]) byDate[currentDate] = {};
+    byDate[currentDate][opCode] = { hours, calls, save };
+    datesSet.add(currentDate);
+    opsSet.add(opCode);
+    recordsCount += 1;
+
+    const hms = parseHoursCellToHMS(hours);
+    const saveHms = parseHoursCellToHMS(save);
+    const callsInt = calls ? parseInt(calls, 10) : null;
+
+    supabaseMap.set(`${opCode}__${currentDate}`, {
+      operator_code: opCode,
+      work_date: currentDate,
+      total_time: hms || null,
+      calls: Number.isFinite(callsInt) ? callsInt : null,
+      save_time: saveHms || null,
+    });
+
+    if (hms) {
+      supabaseHoursOnlyMap.set(`${opCode}__${currentDate}`, {
+        operator_code: opCode,
+        work_date: currentDate,
+        total_time: hms,
+      });
+    }
+  }
+
+  return {
+    byDate,
+    dates: Array.from(datesSet).sort(),
+    operatorsCount: opsSet.size,
+    recordsCount,
+    supabaseRecords: Array.from(supabaseMap.values()),
+    supabaseHoursOnlyRecords: Array.from(supabaseHoursOnlyMap.values()),
+  };
+}
+
 function parseHoursMatrixFromText(text) {
   if (!text || !text.trim()) return [];
   return text
@@ -1216,75 +1379,41 @@ export default function Planilla({
   };
 
   // =========================================================================
-  // ESTADO PESTAÑA 3: CARGA DE HORAS (RUSIA) — SOLO ADMIN / TL
+  // ESTADO PESTAÑA 3: CARGA DE HORAS (RUSIA / CC-PERU HOURS) — SOLO ADMIN / TL
   // =========================================================================
-  const [hoursFormatMode, setHoursFormatMode] = useState('auto');
-  const [hoursImportDate, setHoursImportDate] = useState(() => getPeruIsoDate(-1));
-  const [hoursMonth, setHoursMonth] = useState(() => new Date().getMonth() + 1);
-  const [hoursYear, setHoursYear] = useState(() => new Date().getFullYear());
+  const [rangeStart, setRangeStart] = useState(() => getPeruIsoDate(-1));
+  const [rangeEnd, setRangeEnd] = useState(() => getPeruIsoDate(-1));
   const [hoursPastedText, setHoursPastedText] = useState('');
   const [hoursFileMatrix, setHoursFileMatrix] = useState([]);
   const [hoursFileName, setHoursFileName] = useState('');
   const [savingHours, setSavingHours] = useState(false);
   const [hoursNotice, setHoursNotice] = useState({ type: '', text: '' });
-  const [hoursTL, setHoursTL] = useState(
-    userRole === 'tl' ? defaultTeamLeader || 'Todos' : 'Todos'
-  );
-  const [hoursSearch, setHoursSearch] = useState('');
-  const [monthlyRussianHours, setMonthlyRussianHours] = useState({});
-  const [loadingRussianHours, setLoadingRussianHours] = useState(false);
-  const [copyDayDD, setCopyDayDD] = useState(() => getPeruIsoDate(-1).slice(8, 10));
-  const [copiedToast, setCopiedToast] = useState('');
-
-  useEffect(() => {
-    if (userRole === 'tl' && !userChangedTLRef.current && defaultTeamLeader) {
-      setHoursTL(defaultTeamLeader);
-    }
-  }, [userRole, defaultTeamLeader]);
-
-  const hoursActiveMatrix = useMemo(() => {
-    if (hoursPastedText.trim()) return parseHoursMatrixFromText(hoursPastedText);
-    return hoursFileMatrix;
-  }, [hoursPastedText, hoursFileMatrix]);
-
-  const detectedHoursMode = useMemo(() => {
-    if (hoursFormatMode !== 'auto') return hoursFormatMode;
-    return detectHoursFormat(hoursActiveMatrix);
-  }, [hoursFormatMode, hoursActiveMatrix]);
-
-  const parsedRussianHours = useMemo(
-    () =>
-      parseRussianHoursRows(
-        hoursActiveMatrix,
-        hoursFormatMode,
-        hoursImportDate,
-        hoursMonth,
-        hoursYear
-      ),
-    [hoursActiveMatrix, hoursFormatMode, hoursImportDate, hoursMonth, hoursYear]
-  );
-
-  const parsedHoursSummary = useMemo(() => {
-    const ops = new Set();
-    const dates = new Set();
-    parsedRussianHours.forEach((r) => {
-      ops.add(r.operator_code);
-      dates.add(r.work_date);
-    });
-    return {
-      records: parsedRussianHours.length,
-      operators: ops.size,
-      dates: Array.from(dates).sort(),
-    };
-  }, [parsedRussianHours]);
-
-  const fetchMonthlyRussianHours = async (targetYear, targetMonth) => {
-    if (!supabase || !isManager) return;
-    setLoadingRussianHours(true);
+  const [rusiaOperatorsText, setRusiaOperatorsText] = useState(() => {
     try {
-      const mm = String(targetMonth).padStart(2, '0');
-      const startIso = `${targetYear}-${mm}-01`;
-      const endIso = `${targetYear}-${mm}-31`;
+      return localStorage.getItem(RUSIA_OPS_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [previewMetric, setPreviewMetric] = useState('hours'); // 'hours' | 'calls' | 'save'
+  const [copiedMetricToast, setCopiedMetricToast] = useState('');
+  const [supabaseRangeData, setSupabaseRangeData] = useState({});
+  const [supabaseRangeMeta, setSupabaseRangeMeta] = useState({
+    loading: false,
+    dates: [],
+    recordsCount: 0,
+    error: '',
+  });
+  const rangeStartInputRef = useRef(null);
+  const rangeEndInputRef = useRef(null);
+
+  const fetchRusiaSupabaseRange = async (startIso, endIso) => {
+    if (!supabase || !isManager || !startIso || !endIso) return;
+    const s = startIso <= endIso ? startIso : endIso;
+    const e = startIso <= endIso ? endIso : startIso;
+
+    setSupabaseRangeMeta((prev) => ({ ...prev, loading: true, error: '' }));
+    try {
       let allRows = [];
       let from = 0;
       const pageSize = 1000;
@@ -1292,9 +1421,9 @@ export default function Planilla({
       while (true) {
         const { data, error } = await supabase
           .from('operator_hours')
-          .select('operator_code, work_date, total_time')
-          .gte('work_date', startIso)
-          .lte('work_date', endIso)
+          .select('*')
+          .gte('work_date', s)
+          .lte('work_date', e)
           .order('work_date', { ascending: true })
           .range(from, from + pageSize - 1);
 
@@ -1305,28 +1434,114 @@ export default function Planilla({
         from += pageSize;
       }
 
-      const byOp = {};
-      allRows.forEach((item) => {
-        const code = String(item.operator_code || '').trim().toUpperCase();
-        const dd = String(item.work_date || '').slice(8, 10);
-        if (!code || !dd) return;
-        if (!byOp[code]) byOp[code] = {};
-        byOp[code][dd] = formatHMSToHHMM(item.total_time);
+      const byDate = {};
+      const datesSet = new Set();
+      allRows.forEach((row) => {
+        const dateKey = String(row.work_date || '').slice(0, 10);
+        const rawCode = String(row.operator_code || '').trim().toUpperCase().replace(/\s+/g, '');
+        const normCode = normalizeHoursOpCode(rawCode) || rawCode;
+        if (!dateKey || !normCode) return;
+
+        if (!byDate[dateKey]) byDate[dateKey] = {};
+        byDate[dateKey][normCode] = {
+          hours: cleanBiTimeValue(row.total_time),
+          calls: cleanBiCallsValue(row.calls),
+          save: cleanBiTimeValue(row.save_time ?? row.save),
+        };
+        datesSet.add(dateKey);
       });
-      setMonthlyRussianHours(byOp);
+
+      setSupabaseRangeData(byDate);
+      setSupabaseRangeMeta({
+        loading: false,
+        dates: Array.from(datesSet).sort(),
+        recordsCount: allRows.length,
+        error: '',
+      });
     } catch (err) {
-      console.error('Error cargando matriz mensual de operator_hours:', err);
-    } finally {
-      setLoadingRussianHours(false);
+      console.error('Error cargando rango desde operator_hours:', err);
+      setSupabaseRangeMeta({
+        loading: false,
+        dates: [],
+        recordsCount: 0,
+        error: err?.message || 'Error leyendo Supabase.',
+      });
     }
   };
 
   useEffect(() => {
     if (isManager && activeTab === 'horas') {
-      fetchMonthlyRussianHours(hoursYear, hoursMonth);
+      fetchRusiaSupabaseRange(rangeStart, rangeEnd);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isManager, activeTab, hoursYear, hoursMonth]);
+  }, [isManager, activeTab, rangeStart, rangeEnd]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(RUSIA_OPS_STORAGE_KEY, rusiaOperatorsText);
+    } catch {
+      // Silencioso si localStorage no está disponible
+    }
+  }, [rusiaOperatorsText]);
+
+  const activeRangeDates = useMemo(
+    () => buildIsoDateRange(rangeStart, rangeEnd),
+    [rangeStart, rangeEnd]
+  );
+
+  const applyQuickRange = (preset) => {
+    if (preset === 'today') {
+      const d = getPeruIsoDate(0);
+      setRangeStart(d);
+      setRangeEnd(d);
+    } else if (preset === 'yesterday') {
+      const d = getPeruIsoDate(-1);
+      setRangeStart(d);
+      setRangeEnd(d);
+    } else if (preset === 'last3') {
+      setRangeStart(getPeruIsoDate(-3));
+      setRangeEnd(getPeruIsoDate(-1));
+    } else if (preset === 'last7') {
+      setRangeStart(getPeruIsoDate(-7));
+      setRangeEnd(getPeruIsoDate(-1));
+    }
+  };
+
+  const hoursActiveMatrix = useMemo(() => {
+    if (hoursPastedText.trim()) return parseHoursMatrixFromText(hoursPastedText);
+    return hoursFileMatrix;
+  }, [hoursPastedText, hoursFileMatrix]);
+
+  const parsedBiBdh = useMemo(
+    () => parseBiBdhMetrics(hoursActiveMatrix, rangeStart),
+    [hoursActiveMatrix, rangeStart]
+  );
+
+  // Mapa combinado: Supabase (base) + pegado/archivo local (encima)
+  const combinedRusiaByDate = useMemo(() => {
+    const merged = {};
+    Object.entries(supabaseRangeData || {}).forEach(([dateKey, opsMap]) => {
+      merged[dateKey] = { ...opsMap };
+    });
+    Object.entries(parsedBiBdh.byDate || {}).forEach(([dateKey, opsMap]) => {
+      if (!merged[dateKey]) merged[dateKey] = {};
+      Object.entries(opsMap).forEach(([opCode, vals]) => {
+        const prev = merged[dateKey][opCode] || {};
+        merged[dateKey][opCode] = {
+          hours: vals.hours || prev.hours || '',
+          calls: vals.calls || prev.calls || '',
+          save: vals.save || prev.save || '',
+        };
+      });
+    });
+    return merged;
+  }, [supabaseRangeData, parsedBiBdh.byDate]);
+
+  // Lista de operadores respetando EXACTAMENTE el orden, líneas en blanco y guiones (-)
+  const rusiaOperatorLines = useMemo(() => {
+    if (rusiaOperatorsText === '') return [];
+    return rusiaOperatorsText.split(/\r?\n/);
+  }, [rusiaOperatorsText]);
 
   const handleHoursFileUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -1350,7 +1565,7 @@ export default function Planilla({
       setHoursNotice({ type: 'error', text: 'Supabase no está configurado.' });
       return;
     }
-    if (parsedRussianHours.length === 0) {
+    if (parsedBiBdh.supabaseRecords.length === 0) {
       setHoursNotice({
         type: 'error',
         text: 'No se detectaron registros válidos de horas para guardar.',
@@ -1363,23 +1578,56 @@ export default function Planilla({
 
     try {
       const batchSize = 500;
-      for (let i = 0; i < parsedRussianHours.length; i += batchSize) {
-        const chunk = parsedRussianHours.slice(i, i + batchSize);
+      let savedExtraCols = true;
+      let extraColsError = null;
+
+      for (let i = 0; i < parsedBiBdh.supabaseRecords.length; i += batchSize) {
+        const chunk = parsedBiBdh.supabaseRecords.slice(i, i + batchSize);
         const { error } = await supabase
           .from('operator_hours')
           .upsert(chunk, { onConflict: 'operator_code,work_date' });
-        if (error) throw error;
+
+        if (error) {
+          const msg = String(error.message || '').toLowerCase();
+          const isMissingCol =
+            error.code === '42703' ||
+            error.code === 'PGRST204' ||
+            msg.includes('calls') ||
+            msg.includes('save_time');
+
+          if (isMissingCol && parsedBiBdh.supabaseHoursOnlyRecords.length > 0) {
+            savedExtraCols = false;
+            extraColsError = error;
+            break;
+          }
+          throw error;
+        }
       }
 
-      setHoursNotice({
-        type: 'success',
-        text: `Se guardaron ${parsedHoursSummary.records} registros de ${parsedHoursSummary.operators} operadores en Supabase.`,
-      });
-      setHoursPastedText('');
-      setHoursFileMatrix([]);
-      setHoursFileName('');
+      if (!savedExtraCols) {
+        for (let i = 0; i < parsedBiBdh.supabaseHoursOnlyRecords.length; i += batchSize) {
+          const chunk = parsedBiBdh.supabaseHoursOnlyRecords.slice(i, i + batchSize);
+          const { error } = await supabase
+            .from('operator_hours')
+            .upsert(chunk, { onConflict: 'operator_code,work_date' });
+          if (error) throw error;
+        }
+        setHoursNotice({
+          type: 'error',
+          text: `Solo se guardaron HOURS (${parsedBiBdh.supabaseHoursOnlyRecords.length} reg.) en public.operator_hours. Error exacto de Supabase al guardar calls/save_time: [${extraColsError?.code || 'ERROR'}] ${extraColsError?.message || 'Columnas faltantes'}`,
+        });
+      } else {
+        setHoursNotice({
+          type: 'success',
+          text: `Se guardaron ${parsedBiBdh.supabaseRecords.length} registros (HOURS, CALL y SAVE) de ${parsedBiBdh.operatorsCount} operadores en Supabase.`,
+        });
+        setHoursPastedText('');
+        setHoursFileMatrix([]);
+        setHoursFileName('');
+      }
+
       await Promise.all([
-        fetchMonthlyRussianHours(hoursYear, hoursMonth),
+        fetchRusiaSupabaseRange(rangeStart, rangeEnd),
         fetchDailySupabaseData(workDate),
       ]);
     } catch (err) {
@@ -1393,68 +1641,28 @@ export default function Planilla({
     }
   };
 
-  const russianMatrixRows = useMemo(() => {
-    if (!isManager) return [];
-    const q = hoursSearch.trim().toLowerCase();
-    const tlTarget = normalizeText(hoursTL);
-
-    return operatorDirectoryList
-      .filter((op) => {
-        if (hoursTL !== 'Todos' && normalizeText(op.teamLeader) !== tlTarget) {
-          return false;
-        }
-        if (q) {
-          const matchName = String(op.operador || '').toLowerCase().includes(q);
-          const matchCode = String(op.usuario || '').toLowerCase().includes(q);
-          if (!matchName && !matchCode) return false;
-        }
-        return true;
-      })
-      .map((op) => {
-        const code = String(op.usuario || '').trim().toUpperCase();
-        const days = monthlyRussianHours[code] || {};
-        let totalMin = 0;
-        let daysCount = 0;
-        DAYS_01_31.forEach((d) => {
-          const min = parseTimeToMinutes(days[d]);
-          if (min > 0) {
-            totalMin += min;
-            daysCount += 1;
-          }
-        });
-        return {
-          operatorCode: code,
-          operador: op.operador || code,
-          teamLeader: op.teamLeader || 'Sin asignar',
-          days,
-          totalHHMM: formatMinutesToHHMM(totalMin),
-          daysCount,
-        };
-      });
-  }, [isManager, operatorDirectoryList, hoursTL, hoursSearch, monthlyRussianHours]);
-
-  const handleCopyRussianDayColumn = async () => {
-    const lines = russianMatrixRows.map((r) => r.days[copyDayDD] || '00:00');
-    try {
-      await navigator.clipboard.writeText(lines.join('\n'));
-      setCopiedToast('day');
-      setTimeout(() => setCopiedToast(''), 1800);
-    } catch (err) {
-      console.error('Error copiando columna de horas:', err);
-    }
+  const getRusiaCellValue = (rawLine, isoDate, metric) => {
+    const trimmed = String(rawLine || '').trim();
+    if (!trimmed || trimmed === '-') return '';
+    const normCode = normalizeHoursOpCode(trimmed);
+    const directKey = trimmed.toUpperCase().replace(/\s+/g, '');
+    const dayBucket = combinedRusiaByDate[isoDate];
+    if (!dayBucket) return '';
+    const entry = dayBucket[normCode] || dayBucket[directKey];
+    if (!entry) return '';
+    return entry[metric] || '';
   };
 
-  const handleCopyRussianFullMatrix = async () => {
-    const header = ['Asesor', 'PEROP1AM', 'Total', ...DAYS_01_31].join('\t');
-    const body = russianMatrixRows.map((r) =>
-      [r.operador, r.operatorCode, r.totalHHMM, ...DAYS_01_31.map((d) => r.days[d] || '')].join('\t')
+  const handleCopyRusiaMetric = async (metric) => {
+    const rows = rusiaOperatorLines.map((line) =>
+      activeRangeDates.map((iso) => getRusiaCellValue(line, iso, metric)).join('\t')
     );
     try {
-      await navigator.clipboard.writeText([header, ...body].join('\n'));
-      setCopiedToast('all');
-      setTimeout(() => setCopiedToast(''), 1800);
+      await navigator.clipboard.writeText(rows.join('\n'));
+      setCopiedMetricToast(metric);
+      setTimeout(() => setCopiedMetricToast(''), 2000);
     } catch (err) {
-      console.error('Error copiando matriz completa:', err);
+      console.error(`Error copiando ${metric}:`, err);
     }
   };
 
@@ -2852,10 +3060,11 @@ export default function Planilla({
         </>
       )}
 
-      {/* PESTAÑA 3: CARGA DE HORAS (RUSIA) — ADMIN / TL */}
+      {/* PESTAÑA 3: CARGA DE HORAS (RUSIA / CC-PERU HOURS) — ADMIN / TL */}
       {activeTab === 'horas' && (
         <>
-          <div className="gtl-card">
+          {/* TARJETA SUPERIOR: ACCESOS DIRECTOS + RANGO DE FECHAS */}
+          <div className="gtl-card" style={{ width: '100%' }}>
             <div
               style={{
                 display: 'flex',
@@ -2869,64 +3078,226 @@ export default function Planilla({
               <div>
                 <strong style={{ fontSize: '15px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                   <ClipboardPaste size={17} color="var(--accent-Warm)" />
-                  <span>Importar Horas Conectadas (BI-844 / Horas de Rusia)</span>
+                  <span>Carga de Horas (Rusia) — CC-Peru Hours</span>
                 </strong>
                 <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                  Pega uno o varios días de BI-844 (detecta fechas YYYY-MM-DD) o una matriz mensual (01..31) para alimentar Llenado Diario y el cuadro de Horas de Rusia.
+                  Pega tu lista de operadores y la tabla del BI (1 o varios días) para copiar por separado <strong>HOURS</strong>, <strong>CALL</strong> y <strong>SAVE</strong> respetando cada fila exacta.
                 </div>
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <select
-                  className="gtl-select"
-                  value={hoursFormatMode}
-                  onChange={(e) => setHoursFormatMode(e.target.value)}
-                  style={{ width: 'auto', fontWeight: 700 }}
+                <a
+                  href={BI_2WCALL_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="gtl-btn-secondary"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', textDecoration: 'none', fontSize: '12px', padding: '6px 11px' }}
                 >
-                  <option value="auto">Modo: Auto-detectar</option>
-                  <option value="daily">BI-844 (1 o varios días)</option>
-                  <option value="monthly">Matriz Mensual (01..31)</option>
-                </select>
+                  <span>📊 Abrir BI (2wcall)</span>
+                  <ExternalLink size={12} />
+                </a>
+                <a
+                  href={CC_PERU_HOURS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="gtl-btn-secondary"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', textDecoration: 'none', fontSize: '12px', padding: '6px 11px' }}
+                >
+                  <span>📄 Abrir CC-Peru Hours</span>
+                  <ExternalLink size={12} />
+                </a>
+              </div>
+            </div>
 
-                {detectedHoursMode === 'daily' ? (
+            {/* BARRA DE RANGO DE FECHAS */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '10px',
+                paddingTop: '10px',
+                borderTop: '1px solid var(--border-color)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className={`gtl-btn-secondary ${rangeStart === getPeruIsoDate(0) && rangeEnd === getPeruIsoDate(0) ? 'active' : ''}`}
+                  onClick={() => applyQuickRange('today')}
+                  style={{ fontSize: '12px', padding: '6px 11px' }}
+                >
+                  Hoy
+                </button>
+                <button
+                  type="button"
+                  className={`gtl-btn-secondary ${rangeStart === getPeruIsoDate(-1) && rangeEnd === getPeruIsoDate(-1) ? 'active' : ''}`}
+                  onClick={() => applyQuickRange('yesterday')}
+                  style={{ fontSize: '12px', padding: '6px 11px' }}
+                >
+                  Ayer
+                </button>
+                <button
+                  type="button"
+                  className={`gtl-btn-secondary ${rangeStart === getPeruIsoDate(-3) && rangeEnd === getPeruIsoDate(-1) ? 'active' : ''}`}
+                  onClick={() => applyQuickRange('last3')}
+                  style={{ fontSize: '12px', padding: '6px 11px' }}
+                >
+                  Últimos 3 días
+                </button>
+                <button
+                  type="button"
+                  className={`gtl-btn-secondary ${rangeStart === getPeruIsoDate(-7) && rangeEnd === getPeruIsoDate(-1) ? 'active' : ''}`}
+                  onClick={() => applyQuickRange('last7')}
+                  style={{ fontSize: '12px', padding: '6px 11px' }}
+                >
+                  Últimos 7 días
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', position: 'relative' }}>
+                  <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)' }}>Desde:</span>
                   <input
+                    ref={rangeStartInputRef}
                     type="date"
-                    className="gtl-input"
-                    value={hoursImportDate}
-                    onChange={(e) => setHoursImportDate(e.target.value)}
-                    style={{ width: 'auto', fontWeight: 700 }}
-                    title="Fecha por defecto si el pegado no incluye columna YYYY-MM-DD"
+                    value={rangeStart}
+                    onChange={(e) => setRangeStart(e.target.value)}
+                    style={{ position: 'absolute', opacity: 0, width: 0, height: 0, pointerEvents: 'none' }}
+                    tabIndex={-1}
+                    aria-hidden="true"
                   />
-                ) : (
-                  <div style={{ display: 'inline-flex', gap: '6px' }}>
-                    <select
-                      className="gtl-select"
-                      value={hoursMonth}
-                      onChange={(e) => setHoursMonth(Number(e.target.value))}
-                      style={{ width: 'auto' }}
-                    >
-                      {MONTHS_ES_FULL.map((m, idx) => (
-                        <option key={m} value={idx + 1}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="number"
-                      className="gtl-input"
-                      value={hoursYear}
-                      onChange={(e) => setHoursYear(Number(e.target.value) || new Date().getFullYear())}
-                      style={{ width: '82px', textAlign: 'center' }}
-                    />
-                  </div>
-                )}
+                  <button
+                    type="button"
+                    className="gtl-btn-secondary planilla-date-btn"
+                    onClick={() => {
+                      if (rangeStartInputRef.current?.showPicker) {
+                        rangeStartInputRef.current.showPicker();
+                      } else {
+                        rangeStartInputRef.current?.focus();
+                      }
+                    }}
+                  >
+                    <span aria-hidden="true">📅</span>
+                    <span>{formatIsoToDisplayDate(rangeStart)}</span>
+                  </button>
+                </div>
 
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', position: 'relative' }}>
+                  <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)' }}>Hasta:</span>
+                  <input
+                    ref={rangeEndInputRef}
+                    type="date"
+                    value={rangeEnd}
+                    onChange={(e) => setRangeEnd(e.target.value)}
+                    style={{ position: 'absolute', opacity: 0, width: 0, height: 0, pointerEvents: 'none' }}
+                    tabIndex={-1}
+                    aria-hidden="true"
+                  />
+                  <button
+                    type="button"
+                    className="gtl-btn-secondary planilla-date-btn"
+                    onClick={() => {
+                      if (rangeEndInputRef.current?.showPicker) {
+                        rangeEndInputRef.current.showPicker();
+                      } else {
+                        rangeEndInputRef.current?.focus();
+                      }
+                    }}
+                  >
+                    <span aria-hidden="true">📅</span>
+                    <span>{formatIsoToDisplayDate(rangeEnd)}</span>
+                  </button>
+                </div>
+
+                <span
+                  className="gtl-badge"
+                  style={{
+                    background: 'var(--accent-Warm-soft)',
+                    color: 'var(--accent-Warm)',
+                    fontSize: '11.5px',
+                    fontWeight: 800,
+                    padding: '5px 10px',
+                  }}
+                >
+                  {activeRangeDates.length === 1
+                    ? `1 día (${formatIsoShortDM(activeRangeDates[0])})`
+                    : `${activeRangeDates.length} días (${formatIsoShortDM(activeRangeDates[0])} al ${formatIsoShortDM(activeRangeDates[activeRangeDates.length - 1])})`}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* PANEL DE ENTRADA: LISTA DE OPERADORES (IZQ) + DATA BI (DER) */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+              gap: '16px',
+              width: '100%',
+            }}
+          >
+            {/* LISTA DE OPERADORES */}
+            <div className="gtl-card" style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '20px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <div>
+                  <strong style={{ fontSize: '13.5px' }}>
+                    Lista de Operadores
+                  </strong>
+                  <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
+                    Pega la columna <code>ID Operator</code> de CC-Peru Hours (conserva orden, líneas en blanco y <code>-</code>).
+                  </div>
+                </div>
+                {rusiaOperatorsText && (
+                  <button
+                    type="button"
+                    className="gtl-btn-secondary"
+                    onClick={() => setRusiaOperatorsText('')}
+                    style={{ fontSize: '11.5px', padding: '5px 10px' }}
+                  >
+                    Limpiar
+                  </button>
+                )}
+              </div>
+
+              <textarea
+                className="gtl-input"
+                rows={7}
+                placeholder={'PEROP1AM-11347\nPEROP1AM-29501\n\nCO-OPERATOR-29553\n-\nPERHR1AM-41999'}
+                value={rusiaOperatorsText}
+                onChange={(e) => setRusiaOperatorsText(e.target.value)}
+                style={{ width: '100%', fontFamily: 'monospace', fontSize: '12px', resize: 'vertical', lineHeight: 1.45 }}
+              />
+
+              <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                {rusiaOperatorLines.length > 0 ? (
+                  <>
+                    <strong>{rusiaOperatorLines.length}</strong> filas en lista ({rusiaOperatorLines.filter((l) => !l.trim() || l.trim() === '-').length} vacías/guiones respetados) • Guardado automático en este navegador.
+                  </>
+                ) : (
+                  'Pega tu lista de operadores para generar las filas exactas.'
+                )}
+              </div>
+            </div>
+
+            {/* DATA DEL BI (MULTI-FECHA) */}
+            <div className="gtl-card" style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '20px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <div>
+                  <strong style={{ fontSize: '13.5px' }}>
+                    Datos del BI (2wcall)
+                  </strong>
+                  <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
+                    Pega 1 día o varios días con <code>YYYY-MM-DD</code>. Extrae <strong>HOURS</strong> (col +1), <strong>CALL</strong> (col +2) y <strong>SAVE</strong> (col +6).
+                  </div>
+                </div>
                 <label
                   className="gtl-btn-secondary"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '11.5px', padding: '5px 10px' }}
                 >
-                  <Upload size={14} />
-                  <span>{hoursFileName ? hoursFileName : 'Subir Excel/CSV'}</span>
+                  <Upload size={13} />
+                  <span>{hoursFileName || 'Subir Excel/CSV'}</span>
                   <input
                     type="file"
                     accept=".xlsx,.xls,.csv,.txt"
@@ -2935,325 +3306,296 @@ export default function Planilla({
                   />
                 </label>
               </div>
-            </div>
 
-            <textarea
-              className="gtl-input"
-              rows={5}
-              placeholder="Pega aquí la tabla copiada desde BI-844 (1 día o varios días seguidos con YYYY-MM-DD) o desde el Excel de Horas de Rusia (01..31)..."
-              value={hoursPastedText}
-              onChange={(e) => {
-                setHoursPastedText(e.target.value);
-                if (e.target.value) {
-                  setHoursFileMatrix([]);
-                  setHoursFileName('');
-                }
-              }}
-              style={{ width: '100%', fontFamily: 'monospace', fontSize: '12px', resize: 'vertical' }}
-            />
+              <textarea
+                className="gtl-input"
+                rows={7}
+                placeholder="Pega aquí la tabla copiada desde https://bi.2wcall.com/l/66 (1 día o varios días seguidos con fila YYYY-MM-DD)..."
+                value={hoursPastedText}
+                onChange={(e) => {
+                  setHoursPastedText(e.target.value);
+                  if (e.target.value) {
+                    setHoursFileMatrix([]);
+                    setHoursFileName('');
+                  }
+                }}
+                style={{ width: '100%', fontFamily: 'monospace', fontSize: '12px', resize: 'vertical', lineHeight: 1.45 }}
+              />
 
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: '10px',
-                marginTop: '10px',
-              }}
-            >
-              <div style={{ fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 600 }}>
-                {parsedHoursSummary.records > 0 ? (
-                  <span>
-                    Detectados <strong style={{ color: 'var(--accent-Warm)' }}>{parsedHoursSummary.records}</strong> registros de{' '}
-                    <strong>{parsedHoursSummary.operators}</strong> operadores
-                    {parsedHoursSummary.dates.length > 0 && (
-                      <>
-                        {' '}• Fechas:{' '}
-                        <span style={{ fontFamily: 'monospace' }}>
-                          {parsedHoursSummary.dates.length <= 3
-                            ? parsedHoursSummary.dates.join(', ')
-                            : `${parsedHoursSummary.dates[0]} .. ${parsedHoursSummary.dates[parsedHoursSummary.dates.length - 1]} (${parsedHoursSummary.dates.length} días)`}
-                        </span>
-                      </>
-                    )}
-                  </span>
-                ) : (
-                  <span>Esperando datos pegados o archivo para procesar.</span>
-                )}
-              </div>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '8px',
+                }}
+              >
+                <div style={{ fontSize: '11.5px', fontWeight: 700, color: parsedBiBdh.recordsCount > 0 ? 'var(--badge-green-text)' : 'var(--text-secondary)' }}>
+                  {parsedBiBdh.recordsCount > 0 ? (
+                    <>
+                      ✅ {parsedBiBdh.dates.length} {parsedBiBdh.dates.length === 1 ? 'día cargado' : 'días cargados'} (
+                      {parsedBiBdh.dates.length === 1
+                        ? formatIsoShortDM(parsedBiBdh.dates[0])
+                        : `${formatIsoShortDM(parsedBiBdh.dates[0])} al ${formatIsoShortDM(parsedBiBdh.dates[parsedBiBdh.dates.length - 1])}`}
+                      ) • {parsedBiBdh.operatorsCount} operadores
+                    </>
+                  ) : (
+                    'Esperando datos pegados del BI o archivo Excel/CSV.'
+                  )}
+                </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                {(hoursPastedText || hoursFileName) && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  {(hoursPastedText || hoursFileName) && (
+                    <button
+                      type="button"
+                      className="gtl-btn-secondary"
+                      onClick={() => {
+                        setHoursPastedText('');
+                        setHoursFileMatrix([]);
+                        setHoursFileName('');
+                        setHoursNotice({ type: '', text: '' });
+                      }}
+                      style={{ fontSize: '11.5px', padding: '5px 10px' }}
+                    >
+                      Limpiar
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="gtl-btn-secondary"
-                    onClick={() => {
-                      setHoursPastedText('');
-                      setHoursFileMatrix([]);
-                      setHoursFileName('');
-                      setHoursNotice({ type: '', text: '' });
-                    }}
+                    disabled={savingHours || parsedBiBdh.supabaseRecords.length === 0}
+                    onClick={handleSaveRussianHours}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '11.5px', padding: '5px 10px' }}
+                    title="Opcional: guardar HOURS en Supabase para Llenado Diario"
                   >
-                    Limpiar
+                    <Database size={13} />
+                    <span>{savingHours ? 'Guardando...' : 'Guardar en Supabase'}</span>
                   </button>
-                )}
-                <button
-                  type="button"
-                  className="gtl-btn-primary"
-                  disabled={savingHours || parsedHoursSummary.records === 0}
-                  onClick={handleSaveRussianHours}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                >
-                  <Database size={15} />
-                  <span>{savingHours ? 'Guardando...' : 'Guardar Horas en Supabase'}</span>
-                </button>
+                </div>
               </div>
-            </div>
 
-            {hoursNotice.text && (
-              <div
-                style={{
-                  marginTop: '10px',
-                  padding: '10px 14px',
-                  borderRadius: '8px',
-                  fontSize: '13px',
-                  fontWeight: 700,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  background:
-                    hoursNotice.type === 'error'
-                      ? 'var(--badge-red-bg)'
-                      : 'var(--badge-green-bg)',
-                  color:
-                    hoursNotice.type === 'error'
-                      ? 'var(--badge-red-text)'
-                      : 'var(--badge-green-text)',
-                }}
-              >
-                {hoursNotice.type === 'error' ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}
-                <span>{hoursNotice.text}</span>
-              </div>
-            )}
+              {hoursNotice.text && (
+                <div
+                  style={{
+                    padding: '8px 12px',
+                    borderRadius: '8px',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '7px',
+                    background:
+                      hoursNotice.type === 'error'
+                        ? 'var(--badge-red-bg)'
+                        : 'var(--badge-green-bg)',
+                    color:
+                      hoursNotice.type === 'error'
+                        ? 'var(--badge-red-text)'
+                        : 'var(--badge-green-text)',
+                  }}
+                >
+                  {hoursNotice.type === 'error' ? <AlertCircle size={14} /> : <CheckCircle2 size={14} />}
+                  <span>{hoursNotice.text}</span>
+                </div>
+              )}
+            </div>
           </div>
 
-          <div className="gtl-card">
+          {/* TRES BOTONES DE COPIADO + VISTA PREVIA POR PESTAÑA */}
+          <div className="gtl-card" style={{ width: '100%' }}>
             <div
               style={{
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
                 flexWrap: 'wrap',
-                gap: '10px',
-                marginBottom: '12px',
+                gap: '12px',
+                marginBottom: '14px',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <strong style={{ fontSize: '14px', marginRight: '4px' }}>
-                  Cuadro Horas de Rusia
-                </strong>
-                <select
-                  className="gtl-select"
-                  value={hoursMonth}
-                  onChange={(e) => setHoursMonth(Number(e.target.value))}
-                  style={{ width: 'auto', fontWeight: 700 }}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="gtl-btn-primary"
+                  disabled={rusiaOperatorLines.length === 0}
+                  onClick={() => handleCopyRusiaMetric('hours')}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', padding: '9px 16px', fontSize: '13px', fontWeight: 800 }}
                 >
-                  {MONTHS_ES_FULL.map((m, idx) => (
-                    <option key={m} value={idx + 1}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  className="gtl-input"
-                  value={hoursYear}
-                  onChange={(e) => setHoursYear(Number(e.target.value) || new Date().getFullYear())}
-                  style={{ width: '80px', textAlign: 'center', fontWeight: 700 }}
-                />
-                <select
-                  className="gtl-select"
-                  value={hoursTL}
-                  onChange={(e) => setHoursTL(e.target.value)}
-                  style={{ width: 'auto', minWidth: '180px' }}
+                  {copiedMetricToast === 'hours' ? <Check size={15} /> : <Copy size={15} />}
+                  <span>{copiedMetricToast === 'hours' ? '✅ ¡HOURS copiado!' : '⏱️ Copiar HOURS'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="gtl-btn-primary"
+                  disabled={rusiaOperatorLines.length === 0}
+                  onClick={() => handleCopyRusiaMetric('calls')}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', padding: '9px 16px', fontSize: '13px', fontWeight: 800 }}
                 >
-                  <option value="Todos">Todos los Team Leaders</option>
-                  {teamLeadersList.map((tl) => (
-                    <option key={tl} value={tl}>
-                      {tl}
-                    </option>
-                  ))}
-                </select>
-                <div className="gtl-input-icon-wrap" style={{ minWidth: '190px' }}>
-                  <Search size={14} className="gtl-input-icon" />
-                  <input
-                    type="text"
-                    className="gtl-input gtl-input-with-icon"
-                    placeholder="Buscar asesor o código..."
-                    value={hoursSearch}
-                    onChange={(e) => setHoursSearch(e.target.value)}
-                  />
-                </div>
+                  {copiedMetricToast === 'calls' ? <Check size={15} /> : <Copy size={15} />}
+                  <span>{copiedMetricToast === 'calls' ? '✅ ¡CALL copiado!' : '📞 Copiar CALL'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="gtl-btn-primary"
+                  disabled={rusiaOperatorLines.length === 0}
+                  onClick={() => handleCopyRusiaMetric('save')}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', padding: '9px 16px', fontSize: '13px', fontWeight: 800 }}
+                >
+                  {copiedMetricToast === 'save' ? <Check size={15} /> : <Copy size={15} />}
+                  <span>{copiedMetricToast === 'save' ? '✅ ¡SAVE copiado!' : '💾 Copiar SAVE'}</span>
+                </button>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <select
-                  className="gtl-select"
-                  value={copyDayDD}
-                  onChange={(e) => setCopyDayDD(e.target.value)}
-                  style={{ width: 'auto', fontWeight: 700 }}
-                  title="Día a copiar para pegar en la columna de Horas de Rusia"
-                >
-                  {DAYS_01_31.map((d) => (
-                    <option key={d} value={d}>
-                      Día {d}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className="gtl-btn-secondary"
-                  onClick={handleCopyRussianDayColumn}
-                  disabled={russianMatrixRows.length === 0}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                >
-                  {copiedToast === 'day' ? <Check size={14} /> : <Copy size={14} />}
-                  <span>{copiedToast === 'day' ? 'Columna copiada' : `Copiar Día ${copyDayDD}`}</span>
-                </button>
-                <button
-                  type="button"
-                  className="gtl-btn-secondary"
-                  onClick={handleCopyRussianFullMatrix}
-                  disabled={russianMatrixRows.length === 0}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                >
-                  {copiedToast === 'all' ? <Check size={14} /> : <Copy size={14} />}
-                  <span>{copiedToast === 'all' ? 'Cuadro copiado' : 'Copiar Cuadro TSV'}</span>
-                </button>
+              {/* SELECTOR DE VISTA PREVIA */}
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', marginRight: '2px' }}>
+                  Vista previa:
+                </span>
+                {[
+                  { id: 'hours', label: 'HOURS' },
+                  { id: 'calls', label: 'CALL' },
+                  { id: 'save', label: 'SAVE' },
+                ].map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`gtl-btn-secondary ${previewMetric === m.id ? 'active' : ''}`}
+                    onClick={() => setPreviewMetric(m.id)}
+                    style={{ borderRadius: '999px', padding: '5px 12px', fontSize: '11.5px', fontWeight: 800 }}
+                  >
+                    {m.label}
+                  </button>
+                ))}
               </div>
             </div>
 
-            <div className="gtl-table-scroll-20">
-              <table className="gtl-table gtl-ventas-mes-table">
+            {/* INDICADOR DE DATOS TRAÍDOS DESDE SUPABASE */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '8px',
+                marginBottom: '10px',
+                fontSize: '12px',
+                fontWeight: 700,
+              }}
+            >
+              <span
+                style={{
+                  color: supabaseRangeMeta.error
+                    ? 'var(--badge-red-text)'
+                    : supabaseRangeMeta.dates.length > 0
+                      ? 'var(--accent-Warm)'
+                      : 'var(--text-muted)',
+                }}
+              >
+                {supabaseRangeMeta.loading ? (
+                  '☁️ Cargando días guardados desde Supabase...'
+                ) : supabaseRangeMeta.error ? (
+                  `☁️ Error Supabase: ${supabaseRangeMeta.error}`
+                ) : supabaseRangeMeta.dates.length > 0 ? (
+                  <>
+                    ☁️ {supabaseRangeMeta.dates.length}{' '}
+                    {supabaseRangeMeta.dates.length === 1 ? 'día cargado' : 'días cargados'} desde Supabase (
+                    {supabaseRangeMeta.dates.length === 1
+                      ? formatIsoShortDM(supabaseRangeMeta.dates[0])
+                      : `${formatIsoShortDM(supabaseRangeMeta.dates[0])} al ${formatIsoShortDM(
+                          supabaseRangeMeta.dates[supabaseRangeMeta.dates.length - 1]
+                        )}`}
+                    ) • {supabaseRangeMeta.recordsCount} reg.
+                  </>
+                ) : (
+                  '☁️ Sin registros guardados en Supabase para este rango'
+                )}
+              </span>
+
+              {parsedBiBdh.recordsCount > 0 && (
+                <span style={{ color: 'var(--badge-green-text)', fontSize: '11.5px' }}>
+                  + Vista previa de texto pegado ({parsedBiBdh.recordsCount} reg. sin guardar)
+                </span>
+              )}
+            </div>
+
+            <div className="gtl-table-scroll-x">
+              <table className="gtl-table" style={{ width: '100%' }}>
                 <thead>
                   <tr>
-                    <th
-                      className="gtl-sticky-col"
-                      style={{ left: 0, minWidth: '210px', width: '210px', textAlign: 'left', zIndex: 8 }}
-                    >
-                      Asesor
-                    </th>
-                    <th
-                      className="gtl-sticky-col"
-                      style={{ left: '210px', minWidth: '130px', width: '130px', textAlign: 'center', zIndex: 8 }}
-                    >
-                      PEROP1AM
-                    </th>
-                    <th
-                      className="gtl-sticky-col"
-                      style={{ left: '340px', minWidth: '78px', width: '78px', textAlign: 'center', zIndex: 8 }}
-                    >
-                      Total
-                    </th>
-                    <th
-                      className="gtl-sticky-col gtl-sticky-edge"
-                      style={{ left: '418px', minWidth: '58px', width: '58px', textAlign: 'center', zIndex: 8 }}
-                    >
-                      Días
-                    </th>
-                    {DAYS_01_31.map((d) => (
-                      <th
-                        key={d}
-                        style={{
-                          textAlign: 'center',
-                          minWidth: '54px',
-                          padding: '8px 4px',
-                          color: d === copyDayDD ? 'var(--accent-Warm)' : undefined,
-                        }}
-                      >
-                        {d}
+                    <th style={{ width: '44px', textAlign: 'center', color: 'var(--text-muted)' }}>#</th>
+                    <th style={{ minWidth: '190px', textAlign: 'left' }}>OPERADOR</th>
+                    {activeRangeDates.map((iso) => (
+                      <th key={iso} style={{ textAlign: 'center', minWidth: '88px', whiteSpace: 'nowrap' }}>
+                        {formatIsoShortDM(iso)}
                       </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {loadingRussianHours ? (
+                  {rusiaOperatorLines.length === 0 ? (
                     <tr>
-                      <td colSpan={35} style={{ textAlign: 'center', padding: '26px', color: 'var(--text-secondary)' }}>
-                        Cargando horas registradas de {MONTHS_ES_FULL[hoursMonth - 1]} {hoursYear}...
-                      </td>
-                    </tr>
-                  ) : russianMatrixRows.length === 0 ? (
-                    <tr>
-                      <td colSpan={35} style={{ textAlign: 'center', padding: '26px', color: 'var(--text-secondary)' }}>
-                        No hay operadores para el filtro seleccionado.
+                      <td
+                        colSpan={2 + activeRangeDates.length}
+                        style={{ textAlign: 'center', padding: '26px', color: 'var(--text-secondary)' }}
+                      >
+                        Pega la columna <strong>ID Operator</strong> en el panel izquierdo para ver la vista previa fila por fila.
                       </td>
                     </tr>
                   ) : (
-                    russianMatrixRows.map((row) => (
-                      <tr key={row.operatorCode}>
-                        <td
-                          className="gtl-sticky-col"
-                          style={{ left: 0, minWidth: '210px', width: '210px', textAlign: 'left', whiteSpace: 'nowrap', fontWeight: 700 }}
+                    rusiaOperatorLines.map((line, idx) => {
+                      const trimmed = String(line || '').trim();
+                      const isBlank = !trimmed || trimmed === '-';
+                      return (
+                        <tr
+                          key={`rusia-row-${idx}`}
+                          style={
+                            isBlank
+                              ? {
+                                  background: 'rgba(148, 163, 184, 0.08)',
+                                  opacity: 0.7,
+                                }
+                              : undefined
+                          }
                         >
-                          <div>{row.operador}</div>
-                          {hoursTL === 'Todos' && (
-                            <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>
-                              {row.teamLeader}
-                            </div>
-                          )}
-                        </td>
-                        <td
-                          className="gtl-sticky-col"
-                          style={{ left: '210px', minWidth: '130px', width: '130px', textAlign: 'center', fontFamily: 'monospace', fontSize: '12px' }}
-                        >
-                          {row.operatorCode}
-                        </td>
-                        <td
-                          className="gtl-sticky-col"
-                          style={{ left: '340px', minWidth: '78px', width: '78px', textAlign: 'center', fontFamily: 'monospace', fontWeight: 800, color: 'var(--accent-Warm)' }}
-                        >
-                          {row.totalHHMM}
-                        </td>
-                        <td
-                          className="gtl-sticky-col gtl-sticky-edge"
-                          style={{ left: '418px', minWidth: '58px', width: '58px', textAlign: 'center', fontWeight: 700 }}
-                        >
-                          {row.daysCount}
-                        </td>
-                        {DAYS_01_31.map((d) => {
-                          const val = row.days[d] || '';
-                          const mins = parseTimeToMinutes(val);
-                          const isFull = mins >= 480;
-                          const isShort = mins > 0 && mins < 480;
-                          return (
-                            <td
-                              key={d}
-                              style={{
-                                textAlign: 'center',
-                                padding: '6px 4px',
-                                fontFamily: 'monospace',
-                                fontSize: '12px',
-                                fontWeight: val ? 700 : 400,
-                                background: isFull
-                                  ? 'var(--badge-green-bg)'
-                                  : isShort
-                                    ? 'var(--badge-amber-bg)'
-                                    : undefined,
-                                color: isFull
-                                  ? 'var(--badge-green-text)'
-                                  : isShort
-                                    ? 'var(--badge-amber-text)'
-                                    : 'var(--text-muted)',
-                              }}
-                            >
-                              {val || '-'}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))
+                          <td style={{ textAlign: 'center', fontSize: '11px', color: 'var(--text-muted)', fontFamily: 'monospace' }}>
+                            {idx + 1}
+                          </td>
+                          <td
+                            style={{
+                              textAlign: 'left',
+                              fontFamily: 'monospace',
+                              fontSize: '12px',
+                              fontWeight: isBlank ? 400 : 700,
+                              fontStyle: isBlank ? 'italic' : 'normal',
+                              color: isBlank ? 'var(--text-muted)' : 'var(--text-primary)',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {!trimmed ? '(fila en blanco)' : trimmed}
+                          </td>
+                          {activeRangeDates.map((iso) => {
+                            const val = getRusiaCellValue(line, iso, previewMetric);
+                            return (
+                              <td
+                                key={`${idx}-${iso}`}
+                                style={{
+                                  textAlign: 'center',
+                                  fontFamily: 'monospace',
+                                  fontSize: '12px',
+                                  fontWeight: val ? 700 : 400,
+                                  color: val ? 'var(--text-primary)' : 'var(--text-muted)',
+                                }}
+                              >
+                                {val}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
