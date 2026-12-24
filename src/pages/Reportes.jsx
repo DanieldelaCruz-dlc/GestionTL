@@ -19,6 +19,7 @@ import {
 import { supabase } from '../utils/supabaseClient';
 import OrderIdButton from '../components/OrderIdButton';
 import { REPORT_CAMPAIGNS, REPORT_TYPES } from '../components/ReportOrderModal';
+import { usePersistedState } from '../hooks/usePersistedState';
 
 const STATUS_STYLE_MAP = {
   PENDIENTE: {
@@ -176,19 +177,47 @@ export default function Reportes({
   const [errorMsg, setErrorMsg] = useState('');
   const [feedbackMsg, setFeedbackMsg] = useState('');
 
+  const userKey = String(currentOperatorCode || userRole || 'anon').trim().toUpperCase();
+  const tlStorageKey = `gtl_${userKey}_reportes_tl`;
+  const hasSavedTLRef = useRef(
+    typeof localStorage !== 'undefined' && localStorage.getItem(tlStorageKey) !== null
+  );
+
   // Filtros Operador
-  const [opDateFilter, setOpDateFilter] = useState('mes'); // 'hoy' | 'mes' | 'todos'
+  const [opDateFilter, setOpDateFilter] = usePersistedState(
+    `gtl_${userKey}_reportes_op_date`,
+    'mes'
+  ); // 'hoy' | 'mes' | 'todos'
 
   // Filtros TL / Admin
-  const [managerTab, setManagerTab] = useState('pendientes'); // 'pendientes' | 'respondidos'
-  const [selectedTL, setSelectedTL] = useState(
+  const [managerTab, setManagerTab] = usePersistedState(
+    `gtl_${userKey}_reportes_tab`,
+    'pendientes'
+  ); // 'pendientes' | 'respondidos'
+  const [selectedTL, setSelectedTL] = usePersistedState(
+    tlStorageKey,
     userRole === 'tl' ? defaultTeamLeader || 'Todos' : 'Todos'
   );
-  const [selectedCampaign, setSelectedCampaign] = useState('Todas');
-  const [selectedType, setSelectedType] = useState('Todos');
-  const [datePreset, setDatePreset] = useState('all'); // 'all' | 'today' | 'yesterday' | '7days' | 'custom'
-  const [customDate, setCustomDate] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCampaign, setSelectedCampaign] = usePersistedState(
+    `gtl_${userKey}_reportes_campaign`,
+    'Todas'
+  );
+  const [selectedType, setSelectedType] = usePersistedState(
+    `gtl_${userKey}_reportes_type`,
+    'Todos'
+  );
+  const [datePreset, setDatePreset] = usePersistedState(
+    `gtl_${userKey}_reportes_date_preset`,
+    'all'
+  ); // 'all' | 'today' | 'yesterday' | '7days' | 'custom'
+  const [customDate, setCustomDate] = usePersistedState(
+    `gtl_${userKey}_reportes_custom_date`,
+    ''
+  );
+  const [searchQuery, setSearchQuery] = usePersistedState(
+    `gtl_${userKey}_reportes_search`,
+    ''
+  );
   const userChangedTLRef = useRef(false);
   const dateInputRef = useRef(null);
 
@@ -268,9 +297,10 @@ export default function Reportes({
   };
 
   useEffect(() => {
-    if (userRole === 'tl' && !userChangedTLRef.current && defaultTeamLeader) {
+    if (userRole === 'tl' && !hasSavedTLRef.current && !userChangedTLRef.current && defaultTeamLeader) {
       setSelectedTL(defaultTeamLeader);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userRole, defaultTeamLeader]);
 
   const fetchReports = async (silent = false) => {

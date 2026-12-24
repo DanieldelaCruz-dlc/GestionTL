@@ -15,6 +15,7 @@ import {
 import { supabase } from '../utils/supabaseClient';
 import { getFlag } from './Operators';
 import ImportMonthlyModal from '../components/ImportMonthlyModal';
+import { usePersistedState } from '../hooks/usePersistedState';
 
 const MONTHS = [
   { value: 1, label: 'ENERO' },
@@ -70,12 +71,35 @@ export default function VentasMes({
   teamLeadersList = [],
   onMonthlySummaryUpdated,
 }) {
-  const [selectedMonth, setSelectedMonth] = useState(() => new Date().getMonth() + 1);
-  const [selectedYear, setSelectedYear] = useState(() => new Date().getFullYear());
-  const [selectedTL, setSelectedTL] = useState(defaultTeamLeader || 'Todos');
-  const [selectedCampaign, setSelectedCampaign] = useState('Todas');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [showRealApprove, setShowRealApprove] = useState(false);
+  const userKey = String(currentOperatorCode || userRole || 'anon').trim().toUpperCase();
+  const tlStorageKey = `gtl_${userKey}_ventas_tl`;
+  const hasSavedTLRef = useRef(
+    typeof localStorage !== 'undefined' && localStorage.getItem(tlStorageKey) !== null
+  );
+  const [selectedMonth, setSelectedMonth] = usePersistedState(
+    `gtl_${userKey}_ventas_month`,
+    () => new Date().getMonth() + 1
+  );
+  const [selectedYear, setSelectedYear] = usePersistedState(
+    `gtl_${userKey}_ventas_year`,
+    () => new Date().getFullYear()
+  );
+  const [selectedTL, setSelectedTL] = usePersistedState(
+    tlStorageKey,
+    defaultTeamLeader || 'Todos'
+  );
+  const [selectedCampaign, setSelectedCampaign] = usePersistedState(
+    `gtl_${userKey}_ventas_campaign`,
+    'Todas'
+  );
+  const [searchQuery, setSearchQuery] = usePersistedState(
+    `gtl_${userKey}_ventas_search`,
+    ''
+  );
+  const [showRealApprove, setShowRealApprove] = usePersistedState(
+    `gtl_${userKey}_ventas_real_approve`,
+    false
+  );
   const [showImportModal, setShowImportModal] = useState(false);
 
   const [sortField, setSortField] = useState('totalMes');
@@ -90,9 +114,10 @@ export default function VentasMes({
   const effectiveShowReal = canManageMonthly && showRealApprove;
 
   useEffect(() => {
-    if (!userChangedTLRef.current && defaultTeamLeader) {
+    if (!hasSavedTLRef.current && !userChangedTLRef.current && defaultTeamLeader) {
       setSelectedTL(defaultTeamLeader);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultTeamLeader]);
 
   const periodKey = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}`;

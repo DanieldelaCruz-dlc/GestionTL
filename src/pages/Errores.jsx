@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { usePersistedState } from '../hooks/usePersistedState';
 import {
   AlertTriangle,
   BarChart3,
@@ -127,28 +128,42 @@ export default function Errores({
   operatorDirectoryList = [],
   teamLeadersList = [],
   userRole = 'operador',
+  currentOperatorCode = '',
   onOpenOperatorProfile,
 }) {
-  const [selectedMonth, setSelectedMonth] = useState(() => new Date().getMonth());
-  const [selectedYear, setSelectedYear] = useState(() => new Date().getFullYear());
-  const [activeSubView, setActiveSubView] = useState('resumenTL'); // 'resumenTL' | 'operadores' | 'parametros'
+  const userKey = String(currentOperatorCode || userRole || 'anon').trim().toUpperCase();
+  const [selectedMonth, setSelectedMonth] = usePersistedState(
+    `gtl_${userKey}_errores_month`,
+    () => new Date().getMonth()
+  );
+  const [selectedYear, setSelectedYear] = usePersistedState(
+    `gtl_${userKey}_errores_year`,
+    () => new Date().getFullYear()
+  );
+  const [activeSubView, setActiveSubView] = usePersistedState(
+    `gtl_${userKey}_errores_subtab`,
+    'resumenTL'
+  ); // 'resumenTL' | 'operadores' | 'parametros'
 
   // Filtros y ordenamiento Resumen TL
   const [tlSortField, setTlSortField] = useState('totalFallos');
   const [tlSortDir, setTlSortDir] = useState('desc');
 
   // Filtros y ordenamiento Operadores
-  const [selectedTL, setSelectedTL] = useState('Todos');
-  const [opSearchQuery, setOpSearchQuery] = useState('');
+  const [selectedTL, setSelectedTL] = usePersistedState(`gtl_${userKey}_errores_tl`, 'Todos');
+  const [opSearchQuery, setOpSearchQuery] = usePersistedState(`gtl_${userKey}_errores_search`, '');
   const [opSortField, setOpSortField] = useState('totalFallos');
   const [opSortDir, setOpSortDir] = useState('desc');
   const [selectedOpCode, setSelectedOpCode] = useState(null);
-  const [opCategoryTab, setOpCategoryTab] = useState('all'); // 'all' | 'gestion' | 'tipificacion' | 'verificacion'
+  const [opCategoryTab, setOpCategoryTab] = usePersistedState(`gtl_${userKey}_errores_cattab`, 'all'); // 'all' | 'gestion' | 'tipificacion' | 'verificacion'
   const [hoveredDonutIdx, setHoveredDonutIdx] = useState(null);
 
   // Filtros Parámetros
-  const [paramSearch, setParamSearch] = useState('');
-  const [paramGestionFilter, setParamGestionFilter] = useState('Todas');
+  const [paramSearch, setParamSearch] = usePersistedState(`gtl_${userKey}_errores_param_search`, '');
+  const [paramGestionFilter, setParamGestionFilter] = usePersistedState(
+    `gtl_${userKey}_errores_param_gestion`,
+    'Todas'
+  );
 
   const monthLabel =
     MONTHS.find((m) => m.value === Number(selectedMonth))?.label || 'MES';

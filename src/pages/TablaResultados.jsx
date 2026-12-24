@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { getFlag } from './Operators';
 import { supabase } from '../utils/supabaseClient';
+import { usePersistedState } from '../hooks/usePersistedState';
 
 const REASON_OPTIONS = [
   'Feedback',
@@ -85,14 +86,34 @@ export default function TablaResultados({
   userRole = 'admin',
   lastSyncTime = '',
 }) {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCampaign, setSelectedCampaign] = useState('Todas');
-  const [selectedTL, setSelectedTL] = useState(defaultTeamLeader || 'Todos');
+  const userKey = String(currentOperatorCode || userRole || 'anon').trim().toUpperCase();
+  const tlStorageKey = `gtl_${userKey}_resultados_tl`;
+  const hasSavedTLRef = useRef(
+    typeof localStorage !== 'undefined' && localStorage.getItem(tlStorageKey) !== null
+  );
+  const [searchQuery, setSearchQuery] = usePersistedState(
+    `gtl_${userKey}_resultados_search`,
+    ''
+  );
+  const [selectedCampaign, setSelectedCampaign] = usePersistedState(
+    `gtl_${userKey}_resultados_campaign`,
+    'Todas'
+  );
+  const [selectedTL, setSelectedTL] = usePersistedState(
+    tlStorageKey,
+    defaultTeamLeader || 'Todos'
+  );
   const userChangedTLRef = useRef(false);
 
   // Ordenamiento por clic en encabezados
-  const [sortField, setSortField] = useState('ventas');
-  const [sortDir, setSortDir] = useState('desc');
+  const [sortField, setSortField] = usePersistedState(
+    `gtl_${userKey}_resultados_sort_field`,
+    'ventas'
+  );
+  const [sortDir, setSortDir] = usePersistedState(
+    `gtl_${userKey}_resultados_sort_dir`,
+    'desc'
+  );
 
   // Ajustes de tiempo adicional desde Supabase (public.operator_time_adjustments)
   const [adjustmentsMap, setAdjustmentsMap] = useState({});
@@ -189,9 +210,10 @@ export default function TablaResultados({
   };
 
   useEffect(() => {
-    if (!userChangedTLRef.current && defaultTeamLeader) {
+    if (!hasSavedTLRef.current && !userChangedTLRef.current && defaultTeamLeader) {
       setSelectedTL(defaultTeamLeader);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultTeamLeader]);
 
   // Cargar ajustes de tiempo de hoy al montar y al actualizar BD3_Resultados

@@ -603,8 +603,34 @@ export default function App() {
 
   const userRole = String(userProfile?.role || 'operador').trim().toLowerCase();
 
-  // Navegación del Sidebar y Vistas
-  const [activeView, setActiveView] = useState('resultados');
+  // Navegación del Sidebar y Vistas (persistida en localStorage para sobrevivir a F5)
+  const [activeView, setActiveView] = useState(() => {
+    try {
+      const saved = localStorage.getItem('gtl_active_view');
+      const normalized = saved === 'tablaResultados' ? 'resultados' : saved;
+      const validViews = [
+        'resultados',
+        'ventasMes',
+        'planilla',
+        'ordenesCampanas',
+        'errores',
+        'reportes',
+        'usuarios',
+        'perfil',
+      ];
+      return validViews.includes(normalized) ? normalized : 'resultados';
+    } catch {
+      return 'resultados';
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('gtl_active_view', activeView);
+    } catch {
+      // Ignorar errores de almacenamiento
+    }
+  }, [activeView]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => typeof window !== 'undefined' && window.innerWidth <= 1150
   );
@@ -659,6 +685,7 @@ export default function App() {
       setSelectedOperatorCode(null);
       return;
     }
+    if (!userProfile) return;
     const publicViews = ['resultados', 'ventasMes', 'errores', 'reportes', 'perfil'];
     if (userRole === 'operador') {
       if (!publicViews.includes(activeView)) {
@@ -672,7 +699,7 @@ export default function App() {
         setActiveView('resultados');
       }
     }
-  }, [userRole, activeView]);
+  }, [userProfile, userRole, activeView]);
 
   // Bases de datos
   const [bd1Data, setBd1Data] = useState(() => {
@@ -2511,6 +2538,7 @@ export default function App() {
             bd3Results={resultsTableData}
             userRole={userRole}
             profile={userProfile}
+            currentOperatorCode={currentOperatorCode}
           />
         )}
 
@@ -2535,6 +2563,7 @@ export default function App() {
             operatorDirectoryList={allOperatorsDirectoryList}
             teamLeadersList={allTeamLeadersList}
             userRole={userRole}
+            currentOperatorCode={currentOperatorCode}
             theme={theme}
             onOpenOperatorProfile={(opCode) => {
               setSelectedProfileCode(opCode);

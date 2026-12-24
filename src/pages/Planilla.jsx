@@ -23,6 +23,7 @@ import {
   Activity,
 } from 'lucide-react';
 import { supabase } from '../utils/supabaseClient';
+import { usePersistedState } from '../hooks/usePersistedState';
 import { readExcelRawMatrix } from '../utils/readExcel';
 
 const GOOGLE_FORM_BASE =
@@ -646,16 +647,32 @@ export default function Planilla({
   bd3Data = [],
 }) {
   const isManager = userRole === 'admin' || userRole === 'tl';
-  const [activeTab, setActiveTab] = useState(isManager ? 'llenado' : 'historial');
+  const userKey = String(userOperatorCode || userRole || 'anon').trim().toUpperCase();
+  const [activeTabRaw, setActiveTab] = usePersistedState(
+    'gtl_planilla_subtab',
+    isManager ? 'llenado' : 'historial'
+  );
+  const activeTab = isManager ? activeTabRaw : 'historial';
 
   // =========================================================================
   // ESTADO PESTAÑA 1: LLENADO DIARIO (SOLO ADMIN / TL)
   // =========================================================================
-  const [workDate, setWorkDate] = useState(() => getPeruIsoDate(-1));
-  const [selectedTL, setSelectedTL] = useState(
+  const [workDate, setWorkDate] = usePersistedState(
+    `gtl_${userKey}_planilla_work_date`,
+    () => getPeruIsoDate(-1)
+  );
+  const tlStorageKey = `gtl_${userKey}_planilla_tl`;
+  const hasSavedTLRef = useRef(
+    typeof localStorage !== 'undefined' && localStorage.getItem(tlStorageKey) !== null
+  );
+  const [selectedTL, setSelectedTL] = usePersistedState(
+    tlStorageKey,
     userRole === 'tl' ? defaultTeamLeader || 'Todos' : 'Todos'
   );
-  const [dailySearch, setDailySearch] = useState('');
+  const [dailySearch, setDailySearch] = usePersistedState(
+    `gtl_${userKey}_planilla_daily_search`,
+    ''
+  );
   const [adjustmentsMap, setAdjustmentsMap] = useState({});
   const [submissionsMap, setSubmissionsMap] = useState({});
   const [loadedHoursMap, setLoadedHoursMap] = useState({});
@@ -685,9 +702,10 @@ export default function Planilla({
   }, [obsModalRow]);
 
   useEffect(() => {
-    if (userRole === 'tl' && !userChangedTLRef.current && defaultTeamLeader) {
+    if (userRole === 'tl' && !hasSavedTLRef.current && !userChangedTLRef.current && defaultTeamLeader) {
       setSelectedTL(defaultTeamLeader);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userRole, defaultTeamLeader]);
 
   // Cargar operator_time_adjustments, planilla_submissions y operator_hours para workDate
@@ -1262,7 +1280,10 @@ export default function Planilla({
   // =========================================================================
   // ESTADO PESTAÑA 2: HISTORIAL / RESGUARDO MENSUAL (TODOS LOS ROLES)
   // =========================================================================
-  const [selectedSnapshotMonth, setSelectedSnapshotMonth] = useState('live');
+  const [selectedSnapshotMonth, setSelectedSnapshotMonth] = usePersistedState(
+    `gtl_${userKey}_planilla_snapshot_month`,
+    'live'
+  );
   const [archivedMonths, setArchivedMonths] = useState([]);
   const [snapshotRows, setSnapshotRows] = useState([]);
   const [loadingSnapshot, setLoadingSnapshot] = useState(false);
@@ -1273,10 +1294,14 @@ export default function Planilla({
   const [backupNotice, setBackupNotice] = useState({ type: '', text: '' });
 
   // Filtros Historial (Admin/TL) + Detalle individual
-  const [histTL, setHistTL] = useState(
+  const [histTL, setHistTL] = usePersistedState(
+    `gtl_${userKey}_planilla_hist_tl`,
     userRole === 'tl' ? defaultTeamLeader || 'Todos' : 'Todos'
   );
-  const [histSearch, setHistSearch] = useState('');
+  const [histSearch, setHistSearch] = usePersistedState(
+    `gtl_${userKey}_planilla_hist_search`,
+    ''
+  );
   const [inspectedOpCode, setInspectedOpCode] = useState(null);
 
   const loadArchivedMonths = async () => {
