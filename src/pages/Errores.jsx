@@ -594,7 +594,7 @@ export default function Errores({
         {/* ESCALA OFICIAL DE DESCUENTO AL BONO POR ERRORES */}
         <div className="gtl-card" style={{ padding: '12px 16px', marginBottom: '14px' }}>
           <div style={{ fontSize: '13px', fontWeight: 800, marginBottom: '10px', textTransform: 'uppercase' }}>
-            ⚠️ Escala de Descuento al Bono — Operadores (Aplica únicamente a errores de Verificación)
+            ⚠️ Escala de Descuento al BONO DE OP(Aplica únicamente a errores de Verificación)
           </div>
           <div
             style={{
@@ -1042,9 +1042,9 @@ export default function Errores({
                             style={
                               isSelected
                                 ? {
-                                    background: 'rgba(6, 182, 212, 0.14)',
-                                    boxShadow: 'inset 3px 0 0 var(--accent-Warm)',
-                                  }
+                                  background: 'rgba(6, 182, 212, 0.14)',
+                                  boxShadow: 'inset 3px 0 0 var(--accent-Warm)',
+                                }
                                 : undefined
                             }
                           >
@@ -1070,13 +1070,12 @@ export default function Errores({
                                 return (
                                   <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
                                     <span
-                                      className={`gtl-badge ${
-                                        op.totalFallos > 5
+                                      className={`gtl-badge ${op.totalFallos > 5
                                           ? 'gtl-badge-red'
                                           : op.totalFallos > 0
-                                          ? 'gtl-badge-amber'
-                                          : 'gtl-badge-green'
-                                      }`}
+                                            ? 'gtl-badge-amber'
+                                            : 'gtl-badge-green'
+                                        }`}
                                     >
                                       {op.totalFallos}
                                     </span>
@@ -1337,9 +1336,8 @@ export default function Errores({
                                 </td>
                                 <td style={{ textAlign: 'center' }}>
                                   <span
-                                    className={`gtl-badge ${
-                                      ord.isError ? 'gtl-badge-red' : 'gtl-badge-green'
-                                    }`}
+                                    className={`gtl-badge ${ord.isError ? 'gtl-badge-red' : 'gtl-badge-green'
+                                      }`}
                                   >
                                     {ord.categoriaLabel}
                                   </span>

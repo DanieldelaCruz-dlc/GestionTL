@@ -272,6 +272,7 @@ export function parseBd3ResultsMatrix(rawRows) {
         time: '00:00:00',
         tiempoRestante: '08:00:00',
         save: '00:00:00',
+        marcaciones: '',
         ventas: 0,
         reject: 0,
         trash: 0,
@@ -293,6 +294,14 @@ export function parseBd3ResultsMatrix(rawRows) {
       entry.tiempoRestante = computeRemainingTime(rawTotalTime);
       entry.call = formatExactTimeText(row[b1Col + 5]);
       entry.save = formatExactTimeText(row[b1Col + 6]);
+      const rawMarc = row[10] !== undefined && String(row[10]).trim() !== '' ? row[10] : row[b1Col + 9];
+      if (rawMarc !== undefined && rawMarc !== null && String(rawMarc).trim() !== '') {
+        if (typeof rawMarc === 'number' && Number.isFinite(rawMarc)) {
+          entry.marcaciones = rawMarc.toFixed(1).replace('.', ',');
+        } else {
+          entry.marcaciones = String(rawMarc).trim();
+        }
+      }
     }
   }
 

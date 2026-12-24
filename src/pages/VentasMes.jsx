@@ -387,7 +387,7 @@ export default function VentasMes({
               <span>Ventas del Mes — {periodLabel}</span>
             </strong>
             <div style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '3px' }}>
-              Consolidado mensual BI-4 y calendario diario de ventas (días 1–31).
+              Estadísticas mensuales actualizadas (días 1–31).
             </div>
           </div>
 
@@ -596,7 +596,7 @@ export default function VentasMes({
                   style={{ left: '230px', minWidth: '145px', width: '145px', textAlign: 'center', cursor: 'pointer', zIndex: 8 }}
                   onClick={() => handleSort('usuario')}
                 >
-                  Código{renderSortArrow('usuario')}
+                  PEROP1AM{renderSortArrow('usuario')}
                 </th>
                 <th
                   className="gtl-sticky-col"

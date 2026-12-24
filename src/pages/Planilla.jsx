@@ -348,7 +348,7 @@ function formatHMSToHHMM(hms) {
   return `${String(parts[0]).padStart(2, '0')}:${String(parts[1]).padStart(2, '0')}`;
 }
 
-const BI_2WCALL_URL = 'https://bi.2wcall.com/l/66';
+const BI_2WCALL_URL = 'https://bi.2wcall.com/l/6a';
 const CC_PERU_HOURS_URL =
   'https://docs.google.com/spreadsheets/d/1-DN5tE-GyolCxlpdwuvlYkW2MTZH6fBOBbQICdlVHAk/edit?pli=1&gid=1773910772#gid=1773910772';
 const RUSIA_OPS_STORAGE_KEY = 'gtl_rusia_operators_list';
@@ -2024,7 +2024,7 @@ export default function Planilla({
               }}
               style={{ borderRadius: '999px', padding: '7px 14px' }}
             >
-              ⏱️ Carga de Horas (Rusia)
+              ⏱️ Llenado hrs Rusia
             </button>
             <button
               type="button"
@@ -2032,7 +2032,7 @@ export default function Planilla({
               onClick={() => setActiveTab('historial')}
               style={{ borderRadius: '999px', padding: '7px 14px' }}
             >
-              📅 Historial / Resguardo Mensual
+              📅 Planilla completa
             </button>
           </div>
         </div>
@@ -3103,7 +3103,7 @@ export default function Planilla({
               <div>
                 <strong style={{ fontSize: '15px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                   <ClipboardPaste size={17} color="var(--accent-Warm)" />
-                  <span>Carga de Horas (Rusia) — CC-Peru Hours</span>
+                  <span>Llenado de Horas Rusia — CC-Peru Hours</span>
                 </strong>
                 <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>
                   Pega tu lista de operadores y la tabla del BI (1 o varios días) para copiar por separado <strong>HOURS</strong>, <strong>CALL</strong> y <strong>SAVE</strong> respetando cada fila exacta.
@@ -3118,7 +3118,7 @@ export default function Planilla({
                   className="gtl-btn-secondary"
                   style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', textDecoration: 'none', fontSize: '12px', padding: '6px 11px' }}
                 >
-                  <span>📊 Abrir BI (2wcall)</span>
+                  <span>📊 Abrir BI para cargar las hrs</span>
                   <ExternalLink size={12} />
                 </a>
                 <a
@@ -3395,7 +3395,7 @@ export default function Planilla({
                     title="Opcional: guardar HOURS en Supabase para Llenado Diario"
                   >
                     <Database size={13} />
-                    <span>{savingHours ? 'Guardando...' : 'Guardar en Supabase'}</span>
+                    <span>{savingHours ? 'Guardando...' : 'Guardar'}</span>
                   </button>
                 </div>
               </div>
@@ -3530,8 +3530,8 @@ export default function Planilla({
                     {supabaseRangeMeta.dates.length === 1
                       ? formatIsoShortDM(supabaseRangeMeta.dates[0])
                       : `${formatIsoShortDM(supabaseRangeMeta.dates[0])} al ${formatIsoShortDM(
-                          supabaseRangeMeta.dates[supabaseRangeMeta.dates.length - 1]
-                        )}`}
+                        supabaseRangeMeta.dates[supabaseRangeMeta.dates.length - 1]
+                      )}`}
                     ) • {supabaseRangeMeta.recordsCount} reg.
                   </>
                 ) : (
@@ -3579,9 +3579,9 @@ export default function Planilla({
                           style={
                             isBlank
                               ? {
-                                  background: 'rgba(148, 163, 184, 0.08)',
-                                  opacity: 0.7,
-                                }
+                                background: 'rgba(148, 163, 184, 0.08)',
+                                opacity: 0.7,
+                              }
                               : undefined
                           }
                         >

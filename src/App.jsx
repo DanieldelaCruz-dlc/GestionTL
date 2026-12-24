@@ -25,6 +25,7 @@ import {
   Flag,
   Bell,
   Layers,
+  BarChart3,
   ExternalLink,
   ChevronDown,
 } from 'lucide-react';
@@ -45,6 +46,7 @@ import TablaResultados from './pages/TablaResultados';
 import VentasMes from './pages/VentasMes';
 import Planilla from './pages/Planilla';
 import OrdenesCampanas from './pages/OrdenesCampanas';
+import ReporteCampanas from './pages/ReporteCampanas';
 import Errores from './pages/Errores';
 import Reportes from './pages/Reportes';
 import PerfilOperador from './pages/PerfilOperador';
@@ -613,6 +615,7 @@ export default function App() {
         'ventasMes',
         'planilla',
         'ordenesCampanas',
+        'reporteCampanas',
         'errores',
         'reportes',
         'usuarios',
@@ -1251,6 +1254,7 @@ export default function App() {
         faltante,
         time: row.time || '00:00:00',
         save: row.save || '00:00:00',
+        marcaciones: row.marcaciones || '',
         apvDif,
         reject: Number(row.reject) || 0,
         trash: Number(row.trash) || 0,
@@ -1656,6 +1660,27 @@ export default function App() {
               <div className="gtl-nav-item-left">
                 <Layers size={17} />
                 <span className="gtl-nav-text">Órdenes Campañas</span>
+              </div>
+            </div>
+          )}
+
+          {(userRole === 'admin' || userRole === 'tl') && (
+            <div
+              className={`gtl-nav-item ${
+                activeView === 'reporteCampanas' && !showConfigModal ? 'active' : ''
+              }`}
+              onClick={() => {
+                setActiveView('reporteCampanas');
+                setSelectedOperatorCode(null);
+                setShowConfigModal(false);
+                setMobileMenuOpen(false);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              title="Reporte Campañas"
+            >
+              <div className="gtl-nav-item-left">
+                <BarChart3 size={17} />
+                <span className="gtl-nav-text">Reporte Campañas</span>
               </div>
             </div>
           )}
@@ -2539,6 +2564,13 @@ export default function App() {
             userRole={userRole}
             profile={userProfile}
             currentOperatorCode={currentOperatorCode}
+          />
+        )}
+
+        {activeView === 'reporteCampanas' && (userRole === 'admin' || userRole === 'tl') && (
+          <ReporteCampanas
+            bd3Results={resultsTableData}
+            operatorDirectoryList={allOperatorsDirectoryList}
           />
         )}
 

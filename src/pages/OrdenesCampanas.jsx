@@ -757,7 +757,7 @@ export default function OrdenesCampanas({
               <span>Gestión de las ordenes de las campañas</span>
             </strong>
             <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>
-              Monitoreo de colas por país, reasignación masiva en 2wcall y reporte directo para Teams.
+              Monitoreo de las filas por país, asignación de campaña y reporte directo para Teams.
             </div>
           </div>
 
