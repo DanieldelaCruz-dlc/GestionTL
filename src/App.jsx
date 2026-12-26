@@ -2571,6 +2571,8 @@ export default function App() {
           <ReporteCampanas
             bd3Results={resultsTableData}
             operatorDirectoryList={allOperatorsDirectoryList}
+            currentOperatorCode={currentOperatorCode}
+            userRole={userRole}
           />
         )}
 
