@@ -1614,11 +1614,11 @@ export default function App() {
               setShowConfigModal(false);
               setMobileMenuOpen(false);
             }}
-            title="Ventas del Mes"
+            title="Ventas Mensuales"
           >
             <div className="gtl-nav-item-left">
               <CalendarDays size={17} />
-              <span className="gtl-nav-text">Ventas del Mes</span>
+              <span className="gtl-nav-text">Ventas Mensuales</span>
             </div>
           </div>
 

@@ -11,6 +11,7 @@ import {
   Crown,
   Eye,
   EyeOff,
+  ExternalLink,
 } from 'lucide-react';
 import { supabase } from '../utils/supabaseClient';
 import { getFlag } from './Operators';
@@ -384,7 +385,7 @@ export default function VentasMes({
               }}
             >
               <CalendarDays size={18} color="var(--accent-Warm)" />
-              <span>Ventas del Mes — {periodLabel}</span>
+              <span>Ventas Mensuales — {periodLabel}</span>
             </strong>
             <div style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '3px' }}>
               Estadísticas mensuales actualizadas (días 1–31).
@@ -441,6 +442,40 @@ export default function VentasMes({
                 </button>
               </>
             )}
+
+            <a
+              href="https://bi.2wcall.com/l/1W"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="gtl-btn-secondary"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                textDecoration: 'none',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <span>📊 Estadísticas Mensuales (BI)</span>
+              <ExternalLink size={14} />
+            </a>
+
+            <a
+              href="https://bi.2wcall.com/l/6c"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="gtl-btn-secondary"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                textDecoration: 'none',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <span>📅 Ventas Diarias — Día Anterior (BI)</span>
+              <ExternalLink size={14} />
+            </a>
           </div>
         </div>
 
