@@ -57,6 +57,25 @@ const CAMPAIGN_COUNTRIES = [
 
 const BI_CHECK_URL = 'https://bi.2wcall.com/l/1F';
 const DRAFT_STORAGE_KEY = 'gtl_reporte_campanas_draft';
+const ORDENES_QUEUES_STORAGE_KEY = 'gestiontl_oc_queues';
+const ORDERS_PER_OP_HOUR = 30;
+const QUEUE_PRIORITY_LEVELS = ['2-2', '3-3', '4-4', '5-2'];
+
+function formatCountryTitle(country) {
+  return String(country || '')
+    .toLowerCase()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function detectQueueLevel(queueName) {
+  const n = norm(queueName);
+  if (/\b1-1\b/.test(n)) return '1-1';
+  if (/\b2-2\b/.test(n)) return '2-2';
+  if (/\b3-3\b/.test(n)) return '3-3';
+  if (/\b4-4\b/.test(n)) return '4-4';
+  if (/\b5-2\b/.test(n)) return '5-2';
+  return '';
+}
 
 const HOUR_SLOTS = Array.from({ length: 18 }, (_, i) => i + 6); // 6 am .. 11 pm
 
@@ -234,14 +253,6 @@ function parseIntSafe(val) {
   return Number.isFinite(n) ? n : 0;
 }
 
-function parseTimeToSeconds(timeVal) {
-  const str = String(timeVal ?? '').trim();
-  if (!str || str === '-' || str === '0') return 0;
-  const parts = str.split(':').map((p) => parseInt(p, 10));
-  if (parts.length < 2 || parts.some((n) => isNaN(n))) return 0;
-  return (parts[0] || 0) * 3600 + (parts[1] || 0) * 60 + (parts[2] || 0);
-}
-
 /**
  * Parser exacto de panel.2wcall.com/stats/queue/index (soporta 1, 2 o 3 páginas pegadas juntas):
  * # | Name | Primary queue | Country | Total | New | Recall | No answer | Approved | Reject | Trash | Duplicate order | System trash | Technical attempt
@@ -259,8 +270,8 @@ function parse2wcallQueuesText(rawText) {
       trash: 0,
       pendingOrders: 0,
       activeFila: '',
-      bestPendingNormal: -1,
-      bestPendingAny: -1,
+      queuePendings: { '1-1': 0, '2-2': 0, '3-3': 0, '4-4': 0, '5-2': 0 },
+      queueNames: {},
     };
   });
 
@@ -364,17 +375,31 @@ function parse2wcallQueuesText(rawText) {
     bucket.pendingOrders += rowPending;
     includedCount += 1;
 
-    // Determinar FILA activa (excluyendo siempre PS-Auto; priorizando colas normales sobre Priority Call)
-    if (!isPriorityCallQueue(queueName)) {
-      if (rowPending > bucket.bestPendingNormal || (bucket.bestPendingNormal < 0 && total > 0)) {
-        bucket.bestPendingNormal = rowPending;
-        bucket.activeFila = queueName;
+    // Acumular órdenes pendientes por nivel de fila (excluyendo siempre PS-Auto)
+    const lvl = detectQueueLevel(queueName);
+    if (lvl) {
+      bucket.queuePendings[lvl] = (bucket.queuePendings[lvl] || 0) + rowPending;
+      if (!isPriorityCallQueue(queueName) && !bucket.queueNames[lvl]) {
+        bucket.queueNames[lvl] = queueName;
       }
-    } else if (bucket.bestPendingNormal < 0 && rowPending > bucket.bestPendingAny) {
-      bucket.bestPendingAny = rowPending;
-      bucket.activeFila = queueName;
     }
   }
+
+  // Resolver FILA activa por país con regla prioritaria de NEW / 1-1 -> 2-2 -> 3-3 -> 4-4 -> 5-2
+  CAMPAIGN_COUNTRIES.forEach((country) => {
+    const bucket = byCountry[country];
+    const title = formatCountryTitle(country);
+    if (bucket.newCount > 0 || (bucket.queuePendings['1-1'] || 0) > 0) {
+      bucket.activeFila = `${title} 1-1`;
+      return;
+    }
+    const nextLvl = QUEUE_PRIORITY_LEVELS.find((lvl) => (bucket.queuePendings[lvl] || 0) > 0);
+    if (nextLvl) {
+      bucket.activeFila = bucket.queueNames[nextLvl] || `${title} ${nextLvl}`;
+      return;
+    }
+    bucket.activeFila = '';
+  });
 
   return { byCountry, includedCount, excludedPsCount };
 }
@@ -419,10 +444,33 @@ function parseBiCheckText(rawText) {
   return map;
 }
 
+const OFFICIAL_QUEUE_SUFFIXES = [
+  '1-1 PRIORITY CALL',
+  '1-1',
+  '2-2',
+  '3-3',
+  '4-4',
+  '5-2',
+];
+
+function isOfficialCountryQueue(queueName, country) {
+  const qNorm = norm(queueName);
+  const cNorm = norm(country);
+  if (!qNorm || !cNorm) return false;
+  return OFFICIAL_QUEUE_SUFFIXES.some((suffix) => qNorm === `${cNorm} ${suffix}`);
+}
+
 function summarizeControlColasNoPs(queuesArray = []) {
   const byCountry = {};
   CAMPAIGN_COUNTRIES.forEach((c) => {
-    byCountry[c] = { orders: 0, fila: '', bestOrders: -1 };
+    byCountry[c] = {
+      orders: 0,
+      fila: '',
+      opsReales: 0,
+      queuePendings: { '1-1': 0, '2-2': 0, '3-3': 0, '4-4': 0, '5-2': 0 },
+      queueNames: {},
+      validOpGe: [],
+    };
   });
 
   (Array.isArray(queuesArray) ? queuesArray : []).forEach((q) => {
@@ -432,17 +480,48 @@ function summarizeControlColasNoPs(queuesArray = []) {
     const country = matchCountry(q?.country || q?.pais || qName);
     if (!country || !byCountry[country]) return;
 
+    // Considerar únicamente las 6 colas oficiales de operación del país
+    if (!isOfficialCountryQueue(qName, country)) return;
+
     const orders = parseIntSafe(
-      q?.orders ?? q?.pending ?? q?.remaining ?? q?.ordersRemaining ?? q?.ordenes ?? q?.total ?? 0
+      q?.orders ?? q?.pending ?? q?.remaining ?? q?.ordersRemaining ?? q?.ordenes ?? q?.orLi ?? q?.total ?? 0
     );
     const bucket = byCountry[country];
     bucket.orders += orders;
 
-    if (!isPriorityCallQueue(qName) && orders >= bucket.bestOrders) {
-      bucket.bestOrders = orders;
-      bucket.fila = qName;
-    } else if (!bucket.fila) {
-      bucket.fila = qName;
+    const lvl = detectQueueLevel(qName);
+    if (lvl) {
+      bucket.queuePendings[lvl] = (bucket.queuePendings[lvl] || 0) + orders;
+      if (!isPriorityCallQueue(qName) && !bucket.queueNames[lvl]) {
+        bucket.queueNames[lvl] = qName;
+      }
+    }
+
+    const rawOpGe = q?.opGe;
+    if (rawOpGe !== null && rawOpGe !== undefined && rawOpGe !== '') {
+      const numOpGe = Number(rawOpGe);
+      if (Number.isFinite(numOpGe) && numOpGe > 0) {
+        bucket.validOpGe.push(numOpGe);
+      }
+    }
+  });
+
+  CAMPAIGN_COUNTRIES.forEach((country) => {
+    const bucket = byCountry[country];
+    const title = formatCountryTitle(country);
+
+    // Promedio redondeado de OP GE (> 0) únicamente sobre las 6 colas oficiales
+    bucket.opsReales =
+      bucket.validOpGe.length > 0
+        ? Math.round(bucket.validOpGe.reduce((a, b) => a + b, 0) / bucket.validOpGe.length)
+        : 0;
+
+    // FILA fallback desde Control de Colas: 1-1 -> 2-2 -> 3-3 -> 4-4 -> 5-2
+    if ((bucket.queuePendings['1-1'] || 0) > 0) {
+      bucket.fila = `${title} 1-1`;
+    } else {
+      const nextLvl = QUEUE_PRIORITY_LEVELS.find((lvl) => (bucket.queuePendings[lvl] || 0) > 0);
+      bucket.fila = nextLvl ? bucket.queueNames[nextLvl] || `${title} ${nextLvl}` : '';
     }
   });
 
@@ -450,8 +529,6 @@ function summarizeControlColasNoPs(queuesArray = []) {
 }
 
 export default function ReporteCampanas({
-  bd3Results = [],
-  operatorDirectoryList = [],
   currentOperatorCode = '',
   userRole = 'tl',
 }) {
@@ -527,7 +604,7 @@ export default function ReporteCampanas({
   }, [hourlyUpdates, compareHourSlot]);
   const [sharedQueues, setSharedQueues] = useState(() => {
     try {
-      return JSON.parse(localStorage.getItem('gtl_ordenes_queues_v1') || '[]');
+      return JSON.parse(localStorage.getItem(ORDENES_QUEUES_STORAGE_KEY) || '[]');
     } catch {
       return [];
     }
@@ -546,16 +623,30 @@ export default function ReporteCampanas({
   }, []);
 
   const loadSharedQueues = async () => {
-    if (!supabase) return;
     setLoadingShared(true);
     try {
-      const { data, error } = await supabase
-        .from('ordenes_campanas_state')
-        .select('control_colas')
-        .eq('id', 'global')
-        .maybeSingle();
-      if (!error && data && Array.isArray(data.control_colas)) {
-        setSharedQueues(data.control_colas);
+      if (supabase) {
+        const { data, error } = await supabase
+          .from('ordenes_campanas_state')
+          .select('control_colas')
+          .eq('id', 'global')
+          .maybeSingle();
+        if (!error && data && Array.isArray(data.control_colas)) {
+          setSharedQueues(data.control_colas);
+          try {
+            localStorage.setItem(ORDENES_QUEUES_STORAGE_KEY, JSON.stringify(data.control_colas));
+          } catch {
+            // Silencioso
+          }
+          return;
+        }
+      }
+      // Fallback a localStorage si Supabase no devolvió datos
+      try {
+        const cached = JSON.parse(localStorage.getItem(ORDENES_QUEUES_STORAGE_KEY) || '[]');
+        if (Array.isArray(cached)) setSharedQueues(cached);
+      } catch {
+        // Silencioso
       }
     } catch (err) {
       console.error('Error cargando ordenes_campanas_state:', err);
@@ -576,6 +667,11 @@ export default function ReporteCampanas({
         if (cancelled) return;
         if (!error && data && Array.isArray(data.control_colas)) {
           setSharedQueues(data.control_colas);
+          try {
+            localStorage.setItem(ORDENES_QUEUES_STORAGE_KEY, JSON.stringify(data.control_colas));
+          } catch {
+            // Silencioso
+          }
         }
       })
       .catch(() => { });
@@ -683,47 +779,22 @@ export default function ReporteCampanas({
     [sharedQueues]
   );
 
-  // Operadores conectados por país desde BD3 + BD2
-  const opsOnlineByCountry = useMemo(() => {
-    const campByCode = new Map();
-    operatorDirectoryList.forEach((op) => {
-      const code = String(op.usuario || '').trim().toUpperCase();
-      const c = matchCountry(op.campaign || op.campana || '');
-      if (code && c) campByCode.set(code, c);
-    });
-
-    const counts = {};
-    CAMPAIGN_COUNTRIES.forEach((c) => {
-      counts[c] = 0;
-    });
-
-    bd3Results.forEach((row) => {
-      const code = String(row.usuario || '').trim().toUpperCase();
-      if (!code || parseTimeToSeconds(row.time) <= 0) return;
-      const country = matchCountry(row.campana || '') || campByCode.get(code) || '';
-      if (country && counts[country] !== undefined) {
-        counts[country] += 1;
-      }
-    });
-
-    return counts;
-  }, [bd3Results, operatorDirectoryList]);
-
   const rows = useMemo(() => {
     const hasPastedQueues = parsed2wcall.includedCount > 0;
     return CAMPAIGN_COUNTRIES.map((country) => {
       const q = parsed2wcall.byCountry[country];
-      const fb = ordenesFallback[country] || { orders: 0, fila: '' };
+      const fb = ordenesFallback[country] || { orders: 0, fila: '', opsReales: 0 };
       const ov = wfmOverrides[country] || {};
 
       // Órdenes pendientes = New + Recall + No answer (sin PS-Auto) cuando hay pegado 2wcall
       const defaultOrders = hasPastedQueues ? q.pendingOrders : fb.orders;
-      const defaultFila = q.activeFila || fb.fila || '';
+      const defaultFila = hasPastedQueues ? q.activeFila : fb.fila || '';
+      const defaultOps = fb.opsReales || 0;
 
       const orders = ov.orders !== undefined ? parseIntSafe(ov.orders) : defaultOrders;
       const fila = ov.fila !== undefined ? ov.fila : defaultFila;
       const opsOnline =
-        ov.opsOnline !== undefined ? parseIntSafe(ov.opsOnline) : opsOnlineByCountry[country] || 0;
+        ov.opsOnline !== undefined ? parseIntSafe(ov.opsOnline) : defaultOps;
 
       const recallPct = q.leads > 0 ? (q.recall / q.leads) * 100 : 0;
       const noAnsPct = q.leads > 0 ? (q.noAnswer / q.leads) * 100 : 0;
@@ -734,8 +805,8 @@ export default function ReporteCampanas({
         parsedBiChecks[country] !== undefined ? parsedBiChecks[country] : null;
       const falta30 = Math.round((0.3 * q.leads - q.approved) * 10) / 10;
 
-      const requiredOps = orders > 0 ? Math.ceil(orders / 12) : 0;
-      const opsDiff = opsOnline - requiredOps;
+      const opsRequeridos = orders > 0 ? Math.ceil(orders / ORDERS_PER_OP_HOUR) : 0;
+      const opsDiff = opsOnline - opsRequeridos;
 
       return {
         country,
@@ -759,7 +830,7 @@ export default function ReporteCampanas({
         opsDiff,
       };
     });
-  }, [parsed2wcall, parsedBiChecks, ordenesFallback, opsOnlineByCountry, wfmOverrides]);
+  }, [parsed2wcall, parsedBiChecks, ordenesFallback, wfmOverrides]);
 
   const totals = useMemo(() => {
     let leads = 0;
