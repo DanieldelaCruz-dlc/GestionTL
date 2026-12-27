@@ -14,6 +14,7 @@ import {
   Calendar,
   RefreshCw,
   Clock,
+  X,
 } from 'lucide-react';
 import { supabase } from '../utils/supabaseClient';
 import { usePersistedState } from '../hooks/usePersistedState';
@@ -96,6 +97,228 @@ function normalizeText(val) {
     .replace(/\s+/g, ' ')
     .trim()
     .toUpperCase();
+}
+
+function isPostSaleText(val) {
+  const n = normalizeText(val);
+  if (!n) return false;
+  return (
+    n.includes('PS-AUTO') ||
+    n.includes('PS AUTO') ||
+    n.includes('POST SALE') ||
+    n.includes('POSTSALE') ||
+    n.includes('-PS-') ||
+    n.includes('PSMEX')
+  );
+}
+
+function splitQueuesList(rawQueues) {
+  return String(rawQueues || '')
+    .split(/[,;|\n\r]+/)
+    .map((q) => q.trim())
+    .filter((q) => q && q !== '-');
+}
+
+const COUNTRY_ABBR = {
+  PERU: 'PE',
+  CHILE: 'CL',
+  COLOMBIA: 'CO',
+  'COSTA RICA': 'CR',
+  ECUADOR: 'EC',
+  MEXICO: 'MX',
+  PARAGUAY: 'PY',
+  URUGUAY: 'UY',
+  BOLIVIA: 'BO',
+  HONDURAS: 'HN',
+  VENEZUELA: 'VE',
+};
+
+function SearchableSelect({
+  value,
+  onChange,
+  options = [],
+  groups = null,
+  placeholder = 'Seleccionar...',
+  searchPlaceholder = 'Buscar...',
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const wrapperRef = useRef(null);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleClickOutside = (e) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [open]);
+
+  const flatOptions = useMemo(() => {
+    if (Array.isArray(groups) && groups.length > 0) {
+      return groups.flatMap((g) => g.options || []);
+    }
+    return options;
+  }, [options, groups]);
+
+  const selectedLabel = useMemo(() => {
+    const found = flatOptions.find((o) => o.value === value);
+    return found ? found.label : placeholder;
+  }, [flatOptions, value, placeholder]);
+
+  const qNorm = normalizeText(query);
+
+  const filteredGroups = useMemo(() => {
+    if (Array.isArray(groups) && groups.length > 0) {
+      return groups
+        .map((g) => ({
+          label: g.label,
+          options: (g.options || []).filter((o) => !qNorm || normalizeText(o.label).includes(qNorm)),
+        }))
+        .filter((g) => g.options.length > 0);
+    }
+    const list = options.filter((o) => !qNorm || normalizeText(o.label).includes(qNorm));
+    return list.length > 0 ? [{ label: '', options: list }] : [];
+  }, [groups, options, qNorm]);
+
+  return (
+    <div ref={wrapperRef} style={{ position: 'relative', width: '100%' }}>
+      <button
+        type="button"
+        className="gtl-select"
+        onClick={() => {
+          setOpen((prev) => {
+            const next = !prev;
+            if (next) {
+              setQuery('');
+              setTimeout(() => inputRef.current?.focus(), 0);
+            }
+            return next;
+          });
+        }}
+        style={{
+          width: '100%',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '6px',
+          textAlign: 'left',
+          cursor: 'pointer',
+          paddingRight: '10px',
+          overflow: 'hidden',
+        }}
+      >
+        <span
+          style={{
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+            fontWeight: 600,
+            fontSize: '12.5px',
+          }}
+        >
+          {selectedLabel}
+        </span>
+        <ChevronDown size={14} style={{ flexShrink: 0, opacity: 0.7 }} />
+      </button>
+
+      {open && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 'calc(100% + 4px)',
+            left: 0,
+            right: 0,
+            minWidth: '210px',
+            zIndex: 9999,
+            background: 'var(--bg-card)',
+            border: '1px solid var(--border-strong)',
+            borderRadius: '10px',
+            boxShadow: '0 14px 32px rgba(0, 0, 0, 0.24)',
+            overflow: 'hidden',
+          }}
+        >
+          <div style={{ padding: '6px', borderBottom: '1px solid var(--border-color)' }}>
+            <input
+              ref={inputRef}
+              type="text"
+              className="gtl-input"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={searchPlaceholder}
+              style={{ width: '100%', padding: '5px 8px', fontSize: '12px' }}
+            />
+          </div>
+          <div style={{ maxHeight: '240px', overflowY: 'auto', padding: '4px' }}>
+            {filteredGroups.length === 0 ? (
+              <div style={{ padding: '10px', fontSize: '12px', color: 'var(--text-muted)', textAlign: 'center' }}>
+                Sin coincidencias
+              </div>
+            ) : (
+              filteredGroups.map((g, gIdx) => (
+                <div key={g.label || gIdx}>
+                  {g.label && (
+                    <div
+                      style={{
+                        padding: '5px 8px 3px',
+                        fontSize: '10px',
+                        fontWeight: 800,
+                        letterSpacing: '0.05em',
+                        textTransform: 'uppercase',
+                        color: 'var(--text-muted)',
+                      }}
+                    >
+                      {g.label}
+                    </div>
+                  )}
+                  {g.options.map((opt) => {
+                    const isSelected = opt.value === value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          onChange(opt.value);
+                          setOpen(false);
+                        }}
+                        style={{
+                          width: '100%',
+                          textAlign: 'left',
+                          padding: '6px 9px',
+                          borderRadius: '6px',
+                          border: 'none',
+                          background: isSelected ? 'var(--accent-Warm-soft)' : 'transparent',
+                          color: isSelected ? 'var(--accent-Warm)' : 'var(--text-primary)',
+                          fontSize: '12px',
+                          fontWeight: isSelected ? 800 : 600,
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function toTitleCase(str) {
@@ -533,17 +756,49 @@ export default function OrdenesCampanas({
 
   const campaignOptions = useMemo(() => {
     const set = new Set(operatorRows.map((r) => r.originCampaign).filter(Boolean));
+    set.add('POST SALE');
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [operatorRows]);
 
+  const queue2wcallGroups = useMemo(() => {
+    const specificSet = new Set();
+    operatorRows.forEach((row) => {
+      splitQueuesList(row.currentQueues).forEach((qName) => {
+        specificSet.add(qName);
+      });
+    });
+
+    const campaignLevel = [
+      { value: 'ALL', label: 'Todas las colas' },
+      ...MAIN_COUNTRIES.map((c) => ({ value: `COUNTRY:${c}`, label: c })),
+      { value: 'POST_SALE', label: 'POST SALE' },
+      { value: 'SIN_FILAS', label: 'SIN COLA ASIGNADA' },
+    ];
+
+    const specificLevel = Array.from(specificSet)
+      .sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }))
+      .map((q) => ({ value: `QUEUE:${q}`, label: q }));
+
+    const groups = [{ label: 'Por Campaña', options: campaignLevel }];
+    if (specificLevel.length > 0) {
+      groups.push({ label: 'Por Cola Específica (2wcall)', options: specificLevel });
+    }
+    return groups;
+  }, [operatorRows]);
+
+  const searchTokens = useMemo(
+    () =>
+      searchOp
+        .trim()
+        .toUpperCase()
+        .split(/[\s,;|\n\r\t]+/)
+        .map((t) => t.trim())
+        .filter(Boolean),
+    [searchOp]
+  );
+  const isMultiPaste = searchTokens.length > 1;
+
   const filteredOperators = useMemo(() => {
-    const searchTokens = searchOp
-      .trim()
-      .toUpperCase()
-      .split(/[\s,;|\n\r\t]+/)
-      .map((t) => t.trim())
-      .filter(Boolean);
-    const isMultiPaste = searchTokens.length > 1;
     const q = normalizeText(searchOp);
 
     return operatorRows.filter((row) => {
@@ -553,7 +808,36 @@ export default function OrdenesCampanas({
       }
       if (filterTurno !== 'Todos' && row.turno !== filterTurno) return false;
       if (filterStatus !== 'Todos' && row.status !== filterStatus) return false;
-      if (filterCampaign !== 'Todas' && row.originCampaign !== filterCampaign) return false;
+      if (filterCampaign !== 'Todas') {
+        if (filterCampaign === 'POST SALE') {
+          if (!isPostSaleText(row.originCampaign)) return false;
+        } else if (row.originCampaign !== filterCampaign) {
+          return false;
+        }
+      }
+
+      if (filterQueue2wcall && filterQueue2wcall !== 'ALL') {
+        const rawQ = String(row.currentQueues || '').trim();
+        if (filterQueue2wcall === 'SIN_FILAS') {
+          if (rawQ && rawQ !== '-') return false;
+        } else if (filterQueue2wcall === 'POST_SALE') {
+          if (!isPostSaleText(rawQ)) return false;
+        } else if (filterQueue2wcall.startsWith('COUNTRY:')) {
+          const targetCountry = filterQueue2wcall.slice('COUNTRY:'.length);
+          const qItems = splitQueuesList(rawQ);
+          const matchedCountry = qItems.some(
+            (item) => !isPostSaleText(item) && normalizeText(item).includes(targetCountry)
+          );
+          if (!matchedCountry) return false;
+        } else if (filterQueue2wcall.startsWith('QUEUE:')) {
+          const targetQueueNorm = normalizeText(filterQueue2wcall.slice('QUEUE:'.length));
+          const qItems = splitQueuesList(rawQ);
+          const matchedExact = qItems.some((item) => normalizeText(item) === targetQueueNorm);
+          if (!matchedExact) return false;
+        } else if (!normalizeText(rawQ).includes(normalizeText(filterQueue2wcall))) {
+          return false;
+        }
+      }
 
       if (isMultiPaste) {
         const matched = searchTokens.some(
@@ -574,8 +858,71 @@ export default function OrdenesCampanas({
     filterTurno,
     filterStatus,
     filterCampaign,
+    filterQueue2wcall,
     searchOp,
+    searchTokens,
+    isMultiPaste,
   ]);
+
+  const hasActiveFilters =
+    !onlyConnectedToday ||
+    filterTL !== 'Todos' ||
+    filterTurno !== 'Todos' ||
+    filterStatus !== 'A' ||
+    filterCampaign !== 'Todas' ||
+    filterQueue2wcall !== 'ALL' ||
+    searchOp.trim() !== '';
+
+  const handleResetFilters = () => {
+    setOnlyConnectedToday(true);
+    setFilterTL('Todos');
+    setFilterTurno('Todos');
+    setFilterStatus('A');
+    setFilterCampaign('Todas');
+    setFilterQueue2wcall('ALL');
+    setSearchOp('');
+  };
+
+  const kpiSummary = useMemo(() => {
+    let withQueue = 0;
+    let withoutQueue = 0;
+    const distCounts = {};
+
+    filteredOperators.forEach((row) => {
+      const qItems = splitQueuesList(row.currentQueues);
+      if (qItems.length === 0) {
+        withoutQueue += 1;
+        return;
+      }
+      withQueue += 1;
+
+      const matchedTags = new Set();
+      qItems.forEach((item) => {
+        if (isPostSaleText(item)) {
+          matchedTags.add('PS');
+          return;
+        }
+        const n = normalizeText(item);
+        const foundCountry = MAIN_COUNTRIES.find((c) => n.includes(c));
+        if (foundCountry) {
+          matchedTags.add(COUNTRY_ABBR[foundCountry] || foundCountry.slice(0, 2));
+        }
+      });
+
+      if (matchedTags.size === 0) {
+        matchedTags.add('OTR');
+      }
+      matchedTags.forEach((tag) => {
+        distCounts[tag] = (distCounts[tag] || 0) + 1;
+      });
+    });
+
+    const topChips = Object.entries(distCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6);
+
+    return { withQueue, withoutQueue, topChips };
+  }, [filteredOperators]);
 
   const sortedOperators = useMemo(() => {
     const dir = sortConfig.direction === 'asc' ? 1 : -1;
@@ -1315,191 +1662,403 @@ export default function OrdenesCampanas({
 
       {/* PESTAÑA 2: CAMBIOS DE OPERADORES */}
       {activeTab === 'cambios' && (
-        <div className="gtl-card">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {/* 1. BUSCADOR GLOBAL DE ANCHO COMPLETO */}
           <div
+            className="gtl-card"
             style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '10px',
-              marginBottom: '12px',
+              marginBottom: 0,
+              padding: '10px 14px',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <label
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center', width: '100%' }}>
+              <Search
+                size={16}
                 style={{
+                  position: 'absolute',
+                  left: '12px',
+                  color: 'var(--text-muted)',
+                  pointerEvents: 'none',
+                }}
+              />
+              <input
+                type="text"
+                className="gtl-input"
+                placeholder="🔍 Buscar operador por nombre/código o pegar varios códigos desde Excel/Workday (ej. 41808, 42138)..."
+                value={searchOp}
+                onChange={(e) => setSearchOp(e.target.value)}
+                style={{
+                  width: '100%',
+                  paddingLeft: '38px',
+                  paddingRight: isMultiPaste ? '195px' : searchOp ? '38px' : '14px',
+                  fontSize: '13.5px',
+                  fontWeight: 600,
+                }}
+              />
+              <div
+                style={{
+                  position: 'absolute',
+                  right: '10px',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '6px',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  padding: '6px 10px',
-                  borderRadius: '8px',
-                  background: 'var(--bg-elevated)',
-                  border: '1px solid var(--border-color)',
-                  cursor: 'pointer',
                 }}
               >
-                <input
-                  type="checkbox"
-                  checked={onlyConnectedToday}
-                  onChange={(e) => setOnlyConnectedToday(e.target.checked)}
-                  style={{ width: '15px', height: '15px' }}
+                {isMultiPaste && (
+                  <span
+                    className="gtl-badge"
+                    style={{
+                      background: 'var(--accent-Warm-soft)',
+                      color: 'var(--accent-Warm)',
+                      fontWeight: 800,
+                      fontSize: '11px',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    Búsqueda múltiple ({searchTokens.length})
+                  </span>
+                )}
+                {searchOp && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchOp('')}
+                    title="Limpiar búsqueda"
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      cursor: 'pointer',
+                      color: 'var(--text-muted)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: '3px',
+                      borderRadius: '6px',
+                    }}
+                  >
+                    <X size={16} />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* 2. TARJETAS KPI DE RESUMEN DINÁMICO */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+              gap: '12px',
+            }}
+          >
+            <div className="gtl-card" style={{ marginBottom: 0, padding: '12px 14px' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.04em' }}>
+                Operadores en Vista
+              </div>
+              <div style={{ fontSize: '26px', fontWeight: 900, color: 'var(--text-primary)', lineHeight: 1.15, marginTop: '4px' }}>
+                {filteredOperators.length}
+              </div>
+              <div style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--text-secondary)', marginTop: '2px' }}>
+                de {operatorRows.length} totales
+              </div>
+            </div>
+
+            <div className="gtl-card" style={{ marginBottom: 0, padding: '12px 14px' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.04em' }}>
+                Con Colas en 2wcall
+              </div>
+              <div style={{ fontSize: '26px', fontWeight: 900, color: 'var(--text-primary)', lineHeight: 1.15, marginTop: '4px' }}>
+                {kpiSummary.withQueue}
+              </div>
+              <div style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--text-secondary)', marginTop: '2px' }}>
+                Sin cola: {kpiSummary.withoutQueue}
+              </div>
+            </div>
+
+            <div
+              className="gtl-card"
+              style={{
+                marginBottom: 0,
+                padding: '12px 14px',
+                borderColor: visibleSelectedReassignments.length > 0 ? 'var(--accent-Warm)' : undefined,
+              }}
+            >
+              <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.04em' }}>
+                Listos para Reasignar
+              </div>
+              <div
+                style={{
+                  fontSize: '26px',
+                  fontWeight: 900,
+                  color: visibleSelectedReassignments.length > 0 ? 'var(--accent-Warm)' : 'var(--text-primary)',
+                  lineHeight: 1.15,
+                  marginTop: '4px',
+                }}
+              >
+                {visibleSelectedReassignments.length}
+              </div>
+              <div style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--text-secondary)', marginTop: '2px' }}>
+                {visibleSelectedReassignments.length > 0 ? 'Con destino seleccionado' : 'Sin destino asignado'}
+              </div>
+            </div>
+
+            <div className="gtl-card" style={{ marginBottom: 0, padding: '12px 14px' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.04em' }}>
+                Distribución por Cola Actual
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', marginTop: '8px' }}>
+                {kpiSummary.topChips.length === 0 ? (
+                  <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>
+                    Sin colas en vista
+                  </span>
+                ) : (
+                  kpiSummary.topChips.map(([tag, count]) => (
+                    <span
+                      key={tag}
+                      className="gtl-badge"
+                      style={{
+                        background: tag === 'PS' ? 'var(--badge-amber-bg)' : 'var(--accent-Warm-soft)',
+                        color: tag === 'PS' ? 'var(--badge-amber-text)' : 'var(--accent-Warm)',
+                        fontSize: '11px',
+                        fontWeight: 800,
+                        padding: '2px 7px',
+                      }}
+                    >
+                      {tag}: {count}
+                    </span>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* 3. PANEL DE FILTROS EN GRILLA UNIFORME + ACCIONES */}
+          <div className="gtl-card" style={{ marginBottom: 0, overflow: 'visible', position: 'relative', zIndex: 20 }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+                gap: '10px',
+                alignItems: 'end',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                  Team Leader
+                </div>
+                <SearchableSelect
+                  value={filterTL}
+                  onChange={setFilterTL}
+                  options={[
+                    { value: 'Todos', label: 'Todos los TL' },
+                    ...tlOptions.map((tl) => ({ value: tl, label: tl })),
+                  ]}
+                  placeholder="Todos los TL"
+                  searchPlaceholder="Buscar TL..."
                 />
-                <span>Solo conectados hoy (BD3)</span>
-              </label>
+              </div>
 
-              <select
-                className="gtl-select"
-                value={filterTL}
-                onChange={(e) => setFilterTL(e.target.value)}
-                style={{ width: 'auto', minWidth: '170px' }}
-              >
-                <option value="Todos">Todos los TL</option>
-                {tlOptions.map((tl) => (
-                  <option key={tl} value={tl}>
-                    {tl}
-                  </option>
-                ))}
-              </select>
+              <div>
+                <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                  Turno
+                </div>
+                <select
+                  className="gtl-select"
+                  value={filterTurno}
+                  onChange={(e) => setFilterTurno(e.target.value)}
+                  style={{ width: '100%' }}
+                >
+                  <option value="Todos">Todos los Turnos</option>
+                  {HORARIO_OPTIONS.map((h) => (
+                    <option key={h} value={h}>
+                      {h}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-              <select
-                className="gtl-select"
-                value={filterTurno}
-                onChange={(e) => setFilterTurno(e.target.value)}
-                style={{ width: 'auto', minWidth: '130px' }}
-              >
-                <option value="Todos">Todos los Turnos</option>
-                {HORARIO_OPTIONS.map((h) => (
-                  <option key={h} value={h}>
-                    {h}
-                  </option>
-                ))}
-              </select>
+              <div>
+                <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                  Status
+                </div>
+                <select
+                  className="gtl-select"
+                  value={filterStatus}
+                  onChange={(e) => setFilterStatus(e.target.value)}
+                  style={{ width: '100%' }}
+                >
+                  <option value="Todos">Todos</option>
+                  {STATUS_OPTIONS.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-              <select
-                className="gtl-select"
-                value={filterStatus}
-                onChange={(e) => setFilterStatus(e.target.value)}
-                style={{ width: 'auto', minWidth: '110px' }}
-              >
-                <option value="Todos">Status: Todos</option>
-                {STATUS_OPTIONS.map((st) => (
-                  <option key={st} value={st}>
-                    Status: {st}
-                  </option>
-                ))}
-              </select>
+              <div>
+                <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                  Campaña Base (BD2)
+                </div>
+                <SearchableSelect
+                  value={filterCampaign}
+                  onChange={setFilterCampaign}
+                  options={[
+                    { value: 'Todas', label: 'Todas las Campañas' },
+                    ...campaignOptions.map((c) => ({ value: c, label: c })),
+                  ]}
+                  placeholder="Todas las Campañas"
+                  searchPlaceholder="Buscar campaña..."
+                />
+              </div>
 
-              <select
-                className="gtl-select"
-                value={filterCampaign}
-                onChange={(e) => setFilterCampaign(e.target.value)}
-                style={{ width: 'auto', minWidth: '140px' }}
-              >
-                <option value="Todas">Todas las Campañas</option>
-                {campaignOptions.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-
-              <div className="gtl-input-icon-wrap" style={{ minWidth: '190px' }}>
-                <Search size={14} className="gtl-input-icon" />
-                <input
-                  type="text"
-                  className="gtl-input gtl-input-with-icon"
-                  placeholder="Buscar o pegar varios códigos..."
-                  value={searchOp}
-                  onChange={(e) => setSearchOp(e.target.value)}
+              <div>
+                <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                  Colas Actuales (2wcall)
+                </div>
+                <SearchableSelect
+                  value={filterQueue2wcall}
+                  onChange={setFilterQueue2wcall}
+                  groups={queue2wcallGroups}
+                  placeholder="Todas las colas"
+                  searchPlaceholder="Buscar país o cola..."
                 />
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginLeft: 'auto' }}>
-              <span className="gtl-badge" style={{ background: 'var(--accent-Warm-soft)', color: 'var(--accent-Warm)', fontWeight: 800 }}>
-                {sortedOperators.length} en vista
-              </span>
+            {/* Fila inferior compacta */}
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '10px',
+                marginTop: '12px',
+                paddingTop: '10px',
+                borderTop: '1px solid var(--border-color)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <label
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    padding: '6px 10px',
+                    borderRadius: '8px',
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border-color)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={onlyConnectedToday}
+                    onChange={(e) => setOnlyConnectedToday(e.target.checked)}
+                    style={{ width: '15px', height: '15px' }}
+                  />
+                  <span>Solo conectados hoy (BD3)</span>
+                </label>
 
-              <select
-                className="gtl-select"
-                value=""
-                disabled={sortedOperators.length === 0}
-                onChange={(e) => {
-                  const dest = e.target.value;
-                  if (!dest) return;
-                  setTargetCampaigns((prev) => {
-                    const next = { ...prev };
-                    sortedOperators.forEach((r) => {
-                      next[r.code] = dest;
+                <button
+                  type="button"
+                  className="gtl-btn-secondary"
+                  onClick={handleResetFilters}
+                  disabled={!hasActiveFilters}
+                  style={{
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    padding: '6px 10px',
+                    opacity: hasActiveFilters ? 1 : 0.5,
+                  }}
+                >
+                  Limpiar filtros
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginLeft: 'auto' }}>
+                <select
+                  className="gtl-select"
+                  value=""
+                  disabled={sortedOperators.length === 0}
+                  onChange={(e) => {
+                    const dest = e.target.value;
+                    if (!dest) return;
+                    setTargetCampaigns((prev) => {
+                      const next = { ...prev };
+                      sortedOperators.forEach((r) => {
+                        next[r.code] = dest;
+                      });
+                      return next;
                     });
-                    return next;
-                  });
-                }}
-                style={{ width: 'auto', minWidth: '190px', fontSize: '12px', fontWeight: 700 }}
-                title="Asignar campaña destino a todos los operadores visibles"
-              >
-                <option value="">⚡ Asignar a todos ({sortedOperators.length})...</option>
-                {[
-                  'PERU',
-                  'CHILE',
-                  'ECUADOR',
-                  'URUGUAY',
-                  'COSTA RICA',
-                  'PARAGUAY',
-                  'COLOMBIA',
-                  'MEXICO',
-                  'POST SALE',
-                ].map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+                  }}
+                  style={{ width: 'auto', minWidth: '190px', fontSize: '12px', fontWeight: 700 }}
+                  title="Asignar campaña destino a todos los operadores visibles"
+                >
+                  <option value="">⚡ Asignar a todos ({sortedOperators.length})...</option>
+                  {[
+                    'PERU',
+                    'CHILE',
+                    'ECUADOR',
+                    'URUGUAY',
+                    'COSTA RICA',
+                    'PARAGUAY',
+                    'COLOMBIA',
+                    'MEXICO',
+                    'POST SALE',
+                  ].map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
 
-              {visibleSelectedReassignments.length > 0 && (
-                <>
-                  <button
-                    type="button"
-                    className="gtl-btn-primary"
-                    onClick={handleOpenAllIn2wcall}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', padding: '7px 12px' }}
-                  >
-                    <Rocket size={14} />
-                    <span>Abrir todos en 2wcall ({visibleSelectedReassignments.length})</span>
-                  </button>
+                {visibleSelectedReassignments.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      className="gtl-btn-primary"
+                      onClick={handleOpenAllIn2wcall}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', padding: '7px 12px' }}
+                    >
+                      <Rocket size={14} />
+                      <span>Abrir en 2wcall ({visibleSelectedReassignments.length})</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    className="gtl-btn-secondary"
-                    onClick={handleCopyTeamsSummary}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      fontSize: '12px',
-                      color: copiedTeams ? '#10B981' : undefined,
-                      borderColor: copiedTeams ? 'rgba(16, 185, 129, 0.45)' : undefined,
-                    }}
-                  >
-                    {copiedTeams ? <Check size={14} /> : <Copy size={14} />}
-                    <span>{copiedTeams ? 'Copiado ✅' : '💬 Copiar Teams'}</span>
-                  </button>
+                    <button
+                      type="button"
+                      className="gtl-btn-secondary"
+                      onClick={handleCopyTeamsSummary}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        fontSize: '12px',
+                        color: copiedTeams ? '#10B981' : undefined,
+                        borderColor: copiedTeams ? 'rgba(16, 185, 129, 0.45)' : undefined,
+                      }}
+                    >
+                      {copiedTeams ? <Check size={14} /> : <Copy size={14} />}
+                      <span>{copiedTeams ? 'Copiado ✅' : '💬 Copiar Teams'}</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    className="gtl-btn-secondary"
-                    onClick={() => setTargetCampaigns({})}
-                    style={{ fontSize: '12px' }}
-                  >
-                    Limpiar
-                  </button>
-                </>
-              )}
+                    <button
+                      type="button"
+                      className="gtl-btn-secondary"
+                      onClick={() => setTargetCampaigns({})}
+                      style={{ fontSize: '12px' }}
+                    >
+                      Limpiar destinos
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           </div>
+
+          <div className="gtl-card" style={{ marginBottom: 0 }}>
 
           <div className="gtl-table-scroll-x">
             <table className="gtl-table">
@@ -1671,6 +2230,7 @@ export default function OrdenesCampanas({
                 )}
               </tbody>
             </table>
+          </div>
           </div>
         </div>
       )}
