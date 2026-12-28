@@ -79,6 +79,15 @@ function detectQueueLevel(queueName) {
 
 const HOUR_SLOTS = Array.from({ length: 18 }, (_, i) => i + 6); // 6 am .. 11 pm
 
+const getOperationalHourOrder = (hourSlot) => {
+  const hour = parseInt(String(hourSlot ?? '0').split(':')[0], 10);
+  if (!Number.isFinite(hour)) return 99;
+  // El día operativo arranca a las 19:00 (7 PM):
+  // 19:00 -> 0, 20:00 -> 1, 21:00 -> 2, 22:00 -> 3, 23:00 -> 4
+  // 00:00 -> 5 ... 07:00 -> 12 ... 13:00 -> 18 ... 18:00 -> 23
+  return hour >= 19 ? hour - 19 : hour + 5;
+};
+
 function formatHourLabel(hour24) {
   const h = Number(hour24);
   if (!Number.isFinite(h)) return '';
@@ -694,16 +703,18 @@ export default function ReporteCampanas({
         .order('hour_slot', { ascending: true });
 
       if (error) throw error;
-      const list = Array.isArray(data) ? data : [];
+      const list = (Array.isArray(data) ? data : []).sort(
+        (a, b) => getOperationalHourOrder(a.hour_slot) - getOperationalHourOrder(b.hour_slot)
+      );
       setHourlyUpdates(list);
 
       if (list.length > 0) {
-        // Tomar el corte compartido más reciente por updated_at (o último hour_slot)
+        // Tomar el corte compartido más reciente por updated_at (o último en orden operativo)
         const latest = [...list].sort((a, b) => {
           const tA = a.updated_at ? new Date(a.updated_at).getTime() : 0;
           const tB = b.updated_at ? new Date(b.updated_at).getTime() : 0;
           if (tB !== tA) return tB - tA;
-          return Number(b.hour_slot || 0) - Number(a.hour_slot || 0);
+          return getOperationalHourOrder(b.hour_slot) - getOperationalHourOrder(a.hour_slot);
         })[0];
 
         setSharedMeta({
