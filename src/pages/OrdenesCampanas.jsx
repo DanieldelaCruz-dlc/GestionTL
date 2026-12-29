@@ -572,6 +572,7 @@ export default function OrdenesCampanas({
   userRole = 'tl',
   profile = null,
   currentOperatorCode = '',
+  displayUserName = '',
 }) {
   const isManager = userRole === 'admin' || userRole === 'tl';
   const userKey = String(currentOperatorCode || profile?.operator_code || userRole || 'anon')
@@ -943,7 +944,12 @@ export default function OrdenesCampanas({
   const saveSharedState = async (nextControlColas, nextUsuariosColas) => {
     const nowIso = new Date().toISOString();
     const updater =
-      profile?.operator_code || profile?.username || profile?.role || 'TL';
+      displayUserName ||
+      profile?.display_name ||
+      profile?.operator_code ||
+      profile?.username ||
+      profile?.role ||
+      'TL';
 
     setQueuesData(nextControlColas);
     setUsersQueuesObj(nextUsuariosColas);
@@ -2060,177 +2066,177 @@ export default function OrdenesCampanas({
 
           <div className="gtl-card" style={{ marginBottom: 0 }}>
 
-          <div className="gtl-table-scroll-x">
-            <table className="gtl-table">
-              <thead>
-                <tr>
-                  <th
-                    onClick={() => handleSort('teamLeader')}
-                    style={{ textAlign: 'left', minWidth: '140px', cursor: 'pointer', userSelect: 'none' }}
-                  >
-                    TL {sortConfig.key === 'teamLeader' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
-                  </th>
-                  <th
-                    onClick={() => handleSort('operador')}
-                    style={{ textAlign: 'left', minWidth: '185px', cursor: 'pointer', userSelect: 'none' }}
-                  >
-                    Asesor {sortConfig.key === 'operador' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
-                  </th>
-                  <th
-                    onClick={() => handleSort('code')}
-                    style={{ textAlign: 'center', minWidth: '125px', cursor: 'pointer', userSelect: 'none' }}
-                  >
-                    Usuario {sortConfig.key === 'code' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
-                  </th>
-                  <th
-                    onClick={() => handleSort('status')}
-                    style={{ textAlign: 'center', width: '92px', cursor: 'pointer', userSelect: 'none' }}
-                  >
-                    Status {sortConfig.key === 'status' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
-                  </th>
-                  <th
-                    onClick={() => handleSort('originCampaign')}
-                    style={{ textAlign: 'center', minWidth: '115px', cursor: 'pointer', userSelect: 'none' }}
-                  >
-                    Campaña Actual {sortConfig.key === 'originCampaign' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
-                  </th>
-                  <th
-                    onClick={() => handleSort('currentQueues')}
-                    style={{ textAlign: 'left', minWidth: '220px', cursor: 'pointer', userSelect: 'none' }}
-                  >
-                    Colas Actuales (2wcall) {sortConfig.key === 'currentQueues' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
-                  </th>
-                  <th
-                    onClick={() => handleSort('targetCampaign')}
-                    style={{ textAlign: 'center', minWidth: '155px', cursor: 'pointer', userSelect: 'none' }}
-                  >
-                    ¿A qué campaña irá? {sortConfig.key === 'targetCampaign' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
-                  </th>
-                  <th style={{ textAlign: 'center', minWidth: '130px' }}>Acción</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sortedOperators.length === 0 ? (
+            <div className="gtl-table-scroll-x">
+              <table className="gtl-table">
+                <thead>
                   <tr>
-                    <td colSpan={8} style={{ textAlign: 'center', padding: '26px', color: 'var(--text-secondary)' }}>
-                      No hay operadores que coincidan con los filtros activos.
-                    </td>
+                    <th
+                      onClick={() => handleSort('teamLeader')}
+                      style={{ textAlign: 'left', minWidth: '140px', cursor: 'pointer', userSelect: 'none' }}
+                    >
+                      TL {sortConfig.key === 'teamLeader' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                    </th>
+                    <th
+                      onClick={() => handleSort('operador')}
+                      style={{ textAlign: 'left', minWidth: '185px', cursor: 'pointer', userSelect: 'none' }}
+                    >
+                      Asesor {sortConfig.key === 'operador' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                    </th>
+                    <th
+                      onClick={() => handleSort('code')}
+                      style={{ textAlign: 'center', minWidth: '125px', cursor: 'pointer', userSelect: 'none' }}
+                    >
+                      Usuario {sortConfig.key === 'code' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                    </th>
+                    <th
+                      onClick={() => handleSort('status')}
+                      style={{ textAlign: 'center', width: '92px', cursor: 'pointer', userSelect: 'none' }}
+                    >
+                      Status {sortConfig.key === 'status' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                    </th>
+                    <th
+                      onClick={() => handleSort('originCampaign')}
+                      style={{ textAlign: 'center', minWidth: '115px', cursor: 'pointer', userSelect: 'none' }}
+                    >
+                      Campaña Actual {sortConfig.key === 'originCampaign' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                    </th>
+                    <th
+                      onClick={() => handleSort('currentQueues')}
+                      style={{ textAlign: 'left', minWidth: '220px', cursor: 'pointer', userSelect: 'none' }}
+                    >
+                      Colas Actuales (2wcall) {sortConfig.key === 'currentQueues' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                    </th>
+                    <th
+                      onClick={() => handleSort('targetCampaign')}
+                      style={{ textAlign: 'center', minWidth: '155px', cursor: 'pointer', userSelect: 'none' }}
+                    >
+                      ¿A qué campaña irá? {sortConfig.key === 'targetCampaign' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
+                    </th>
+                    <th style={{ textAlign: 'center', minWidth: '130px' }}>Acción</th>
                   </tr>
-                ) : (
-                  sortedOperators.map((row) => {
-                    const editUrl = buildEditQueueUrl(row);
-                    return (
-                      <tr key={row.code}>
-                        <td style={{ textAlign: 'left', fontSize: '12px', fontWeight: 600 }}>
-                          {row.teamLeader}
-                        </td>
-                        <td style={{ textAlign: 'left', fontWeight: 700, fontSize: '13px' }}>
-                          <div>{row.operador}</div>
-                          <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>
-                            Turno: {row.turno}
-                          </div>
-                        </td>
-                        <td style={{ textAlign: 'center', fontFamily: 'monospace', fontSize: '12px', fontWeight: 700 }}>
-                          {row.code}
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <select
-                            className="gtl-select"
-                            value={row.status}
-                            onChange={(e) =>
-                              setStatusOverrides((prev) => ({
-                                ...prev,
-                                [row.code]: e.target.value,
-                              }))
-                            }
-                            style={{ padding: '4px 6px', fontSize: '12px', fontWeight: 700, width: '76px' }}
-                          >
-                            {STATUS_OPTIONS.map((st) => (
-                              <option key={st} value={st}>
-                                {st}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td style={{ textAlign: 'center', fontWeight: 700, fontSize: '12px' }}>
-                          {row.originCampaign || '-'}
-                        </td>
-                        <td
-                          style={{
-                            textAlign: 'left',
-                            fontSize: '11px',
-                            color: 'var(--text-secondary)',
-                            maxWidth: '280px',
-                            whiteSpace: 'normal',
-                            wordBreak: 'break-word',
-                            lineHeight: 1.35,
-                          }}
-                        >
-                          {row.currentQueues || (
-                            <span style={{ color: 'var(--text-muted)' }}>Sin colas cargadas</span>
-                          )}
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <select
-                            className="gtl-select"
-                            value={row.targetCampaign}
-                            onChange={(e) =>
-                              setTargetCampaigns((prev) => ({
-                                ...prev,
-                                [row.code]: e.target.value,
-                              }))
-                            }
-                            style={{
-                              padding: '5px 8px',
-                              fontSize: '12px',
-                              fontWeight: 700,
-                              borderColor: row.targetCampaign ? 'var(--accent-Warm)' : undefined,
-                            }}
-                          >
-                            <option value="">-- Elegir destino --</option>
-                            {TARGET_CAMPAIGN_OPTIONS.map((c) => (
-                              <option key={c} value={c}>
-                                {c}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <button
-                            type="button"
-                            className="gtl-btn-primary"
-                            disabled={!editUrl}
-                            onClick={() => {
-                              if (!editUrl) return;
-                              const win = window.open(editUrl, '_blank');
-                              if (win) {
-                                try {
-                                  win.opener = null;
-                                } catch {
-                                  // Ignorar cross-origin
-                                }
+                </thead>
+                <tbody>
+                  {sortedOperators.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} style={{ textAlign: 'center', padding: '26px', color: 'var(--text-secondary)' }}>
+                        No hay operadores que coincidan con los filtros activos.
+                      </td>
+                    </tr>
+                  ) : (
+                    sortedOperators.map((row) => {
+                      const editUrl = buildEditQueueUrl(row);
+                      return (
+                        <tr key={row.code}>
+                          <td style={{ textAlign: 'left', fontSize: '12px', fontWeight: 600 }}>
+                            {row.teamLeader}
+                          </td>
+                          <td style={{ textAlign: 'left', fontWeight: 700, fontSize: '13px' }}>
+                            <div>{row.operador}</div>
+                            <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>
+                              Turno: {row.turno}
+                            </div>
+                          </td>
+                          <td style={{ textAlign: 'center', fontFamily: 'monospace', fontSize: '12px', fontWeight: 700 }}>
+                            {row.code}
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            <select
+                              className="gtl-select"
+                              value={row.status}
+                              onChange={(e) =>
+                                setStatusOverrides((prev) => ({
+                                  ...prev,
+                                  [row.code]: e.target.value,
+                                }))
                               }
-                            }}
+                              style={{ padding: '4px 6px', fontSize: '12px', fontWeight: 700, width: '76px' }}
+                            >
+                              {STATUS_OPTIONS.map((st) => (
+                                <option key={st} value={st}>
+                                  {st}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td style={{ textAlign: 'center', fontWeight: 700, fontSize: '12px' }}>
+                            {row.originCampaign || '-'}
+                          </td>
+                          <td
                             style={{
-                              padding: '5px 10px',
+                              textAlign: 'left',
                               fontSize: '11px',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              opacity: editUrl ? 1 : 0.45,
+                              color: 'var(--text-secondary)',
+                              maxWidth: '280px',
+                              whiteSpace: 'normal',
+                              wordBreak: 'break-word',
+                              lineHeight: 1.35,
                             }}
                           >
-                            <span>Abrir 2wcall</span>
-                            <ExternalLink size={12} />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+                            {row.currentQueues || (
+                              <span style={{ color: 'var(--text-muted)' }}>Sin colas cargadas</span>
+                            )}
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            <select
+                              className="gtl-select"
+                              value={row.targetCampaign}
+                              onChange={(e) =>
+                                setTargetCampaigns((prev) => ({
+                                  ...prev,
+                                  [row.code]: e.target.value,
+                                }))
+                              }
+                              style={{
+                                padding: '5px 8px',
+                                fontSize: '12px',
+                                fontWeight: 700,
+                                borderColor: row.targetCampaign ? 'var(--accent-Warm)' : undefined,
+                              }}
+                            >
+                              <option value="">-- Elegir destino --</option>
+                              {TARGET_CAMPAIGN_OPTIONS.map((c) => (
+                                <option key={c} value={c}>
+                                  {c}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            <button
+                              type="button"
+                              className="gtl-btn-primary"
+                              disabled={!editUrl}
+                              onClick={() => {
+                                if (!editUrl) return;
+                                const win = window.open(editUrl, '_blank');
+                                if (win) {
+                                  try {
+                                    win.opener = null;
+                                  } catch {
+                                    // Ignorar cross-origin
+                                  }
+                                }
+                              }}
+                              style={{
+                                padding: '5px 10px',
+                                fontSize: '11px',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                opacity: editUrl ? 1 : 0.45,
+                              }}
+                            >
+                              <span>Abrir 2wcall</span>
+                              <ExternalLink size={12} />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

@@ -540,6 +540,7 @@ function summarizeControlColasNoPs(queuesArray = []) {
 export default function ReporteCampanas({
   currentOperatorCode = '',
   userRole = 'tl',
+  displayUserName = '',
 }) {
   const reportRef = useRef(null);
   const matrixRef = useRef(null);
@@ -1020,7 +1021,7 @@ export default function ReporteCampanas({
         manual_overrides: wfmOverrides,
         countries_data: countriesData,
         totals_data: totalsData,
-        updated_by: currentOperatorCode || userRole || 'TL',
+        updated_by: displayUserName || currentOperatorCode || userRole || 'TL',
         updated_at: new Date().toISOString(),
       };
 

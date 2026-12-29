@@ -28,6 +28,7 @@ import {
   BarChart3,
   ExternalLink,
   ChevronDown,
+  UserCog,
 } from 'lucide-react';
 import {
   readExcel,
@@ -40,6 +41,10 @@ import {
   parsePlanillaSheetMatrix,
 } from './utils/readExcel';
 import { parseErrorDate } from './utils/dateUtils';
+import {
+  applyGlobalAccentTheme,
+  loadAccentTheme,
+} from './utils/themeAccent';
 import { supabase, isSupabaseConfigured } from './utils/supabaseClient';
 import { getFlag } from './pages/Operators';
 import TablaResultados from './pages/TablaResultados';
@@ -54,6 +59,7 @@ import Usuarios from './pages/Usuarios';
 import Login from './pages/Login';
 import ImportHoursCard from './components/ImportHoursCard';
 import ReportOrderModal from './components/ReportOrderModal';
+import ProfileModal from './components/ProfileModal';
 import ToolsDrawer, {
   DEFAULT_APP_RESOURCES,
   normalizeAppResources,
@@ -526,7 +532,7 @@ export default function App() {
 
     const { data, error } = await supabase
       .from('profiles')
-      .select('id, username, role, operator_code, team_leader_name, deleted_at, ui_preferences')
+      .select('id, username, role, operator_code, team_leader_name, display_name, avatar_url, deleted_at, ui_preferences')
       .eq('id', user.id)
       .maybeSingle();
 
@@ -542,6 +548,8 @@ export default function App() {
         role: 'operador',
         operator_code: '',
         team_leader_name: '',
+        display_name: '',
+        avatar_url: '',
         ui_preferences: DEFAULT_UI_PREFS,
       });
     } else if (data.deleted_at) {
@@ -563,6 +571,8 @@ export default function App() {
         role: String(data.role || 'operador').trim().toLowerCase(),
         operator_code: cleanOperatorCode(data.operator_code),
         team_leader_name: String(data.team_leader_name || '').trim(),
+        display_name: String(data.display_name || '').trim(),
+        avatar_url: String(data.avatar_url || '').trim(),
         ui_preferences: appliedPrefs,
       });
     }
@@ -604,6 +614,12 @@ export default function App() {
   }, [session?.user?.id]);
 
   const userRole = String(userProfile?.role || 'operador').trim().toLowerCase();
+  const accentUserKey = session?.user?.id || userProfile?.username || 'default';
+
+  useEffect(() => {
+    const savedAccent = loadAccentTheme(accentUserKey);
+    applyGlobalAccentTheme(savedAccent);
+  }, [accentUserKey]);
 
   // Navegación del Sidebar y Vistas (persistida en localStorage para sobrevivir a F5)
   const [activeView, setActiveView] = useState(() => {
@@ -653,6 +669,7 @@ export default function App() {
   }, []);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showConfigModal, setShowConfigModal] = useState(false);
+  const [showProfileModal, setShowProfileModal] = useState(false);
   const [selectedOperatorCode, setSelectedOperatorCode] = useState(null);
   const [selectedProfileCode, setSelectedProfileCode] = useState('');
   const [resultsResetTrigger, setResultsResetTrigger] = useState(0);
@@ -886,16 +903,14 @@ export default function App() {
       if (fallosRes.status === 'rejected') {
         console.error('Error sincronizando ErroresOperadores (DataFallos):', fallosRes.reason);
         syncErrors.push(
-          `ErroresOperadores (${DEFAULT_ERRORS_TAB}): ${
-            fallosRes.reason?.message || 'Conexión rechazada (verifica permisos de lectura del Google Sheet)'
+          `ErroresOperadores (${DEFAULT_ERRORS_TAB}): ${fallosRes.reason?.message || 'Conexión rechazada (verifica permisos de lectura del Google Sheet)'
           }`
         );
       }
       if (paramsRes.status === 'rejected') {
         console.error('Error sincronizando ParametrosAuditoria:', paramsRes.reason);
         syncErrors.push(
-          `ErroresOperadores (${DEFAULT_PARAMS_TAB}): ${
-            paramsRes.reason?.message || 'Conexión rechazada'
+          `ErroresOperadores (${DEFAULT_PARAMS_TAB}): ${paramsRes.reason?.message || 'Conexión rechazada'
           }`
         );
       }
@@ -1106,7 +1121,7 @@ export default function App() {
 
       const bd2TeamLeader = String(
         getRowValue(row, ['TEAMLEADER', 'TEAM LEADER', 'TL', 'SUPERVISOR']) ||
-          'Sin asignar'
+        'Sin asignar'
       )
         .replace(/\s+/g, ' ')
         .trim();
@@ -1363,6 +1378,22 @@ export default function App() {
     return 'Todos';
   }, [userRole, userProfile, operatorDirectory, currentOperatorCode, allTeamLeadersList]);
 
+  const displayUserName = useMemo(() => {
+    const customName = String(userProfile?.display_name || '').trim();
+    if (customName) return customName;
+    if (userRole === 'tl') {
+      const tlName = String(userProfile?.team_leader_name || '').trim();
+      if (tlName) return tlName;
+    }
+    const info = operatorDirectory.get(currentOperatorCode);
+    if (info?.operador) return String(info.operador).trim();
+    return (
+      String(userProfile?.username || userProfile?.operator_code || '').trim() ||
+      session?.user?.email?.split('@')[0] ||
+      'Usuario'
+    );
+  }, [userProfile, userRole, operatorDirectory, currentOperatorCode, session?.user?.email]);
+
   const currentOperatorMeta = useMemo(() => {
     const info = operatorDirectory.get(currentOperatorCode);
     const code = currentOperatorCode || userProfile?.username || '';
@@ -1370,17 +1401,17 @@ export default function App() {
     if (userRole === 'admin') {
       teamLeader = 'ADMINISTRADOR';
     } else if (userRole === 'tl') {
-      teamLeader = userProfile?.team_leader_name || code || 'TEAM LEADER';
+      teamLeader = userProfile?.team_leader_name || displayUserName || code || 'TEAM LEADER';
     } else {
       teamLeader = userProfile?.team_leader_name || info?.teamLeader || 'Sin asignar';
     }
     return {
       code,
-      name: info?.operador || userProfile?.username || 'Usuario',
+      name: displayUserName,
       teamLeader,
       campaign: info?.campaign || 'PERU',
     };
-  }, [operatorDirectory, currentOperatorCode, userProfile, userRole]);
+  }, [operatorDirectory, currentOperatorCode, userProfile, userRole, displayUserName]);
 
   const loadReportsBadgeCount = async () => {
     if (!supabase || !session?.user?.id) {
@@ -1447,8 +1478,7 @@ export default function App() {
             ) {
               showRealtimeToast(
                 'Reporte Respondido',
-                `Tu reporte de la orden ${row.order_id} fue marcado como ${row.status}${
-                  row.tl_response ? `: ${row.tl_response}` : ''
+                `Tu reporte de la orden ${row.order_id} fue marcado como ${row.status}${row.tl_response ? `: ${row.tl_response}` : ''
                 }`
               );
             }
@@ -1556,9 +1586,8 @@ export default function App() {
 
       {/* SIDEBAR RETRÁCTIL */}
       <aside
-        className={`gtl-sidebar ${sidebarCollapsed ? 'collapsed' : ''} ${
-          mobileMenuOpen ? 'mobile-open' : ''
-        }`}
+        className={`gtl-sidebar ${sidebarCollapsed ? 'collapsed' : ''} ${mobileMenuOpen ? 'mobile-open' : ''
+          }`}
       >
         <div className="gtl-sidebar-top">
           <div className="gtl-sidebar-brand">
@@ -1584,9 +1613,8 @@ export default function App() {
 
         <nav className="gtl-sidebar-nav">
           <div
-            className={`gtl-nav-item ${
-              activeView === 'resultados' && !showConfigModal ? 'active' : ''
-            }`}
+            className={`gtl-nav-item ${activeView === 'resultados' && !showConfigModal ? 'active' : ''
+              }`}
             onClick={() => {
               setActiveView('resultados');
               setSelectedOperatorCode(null);
@@ -1605,9 +1633,8 @@ export default function App() {
           </div>
 
           <div
-            className={`gtl-nav-item ${
-              activeView === 'ventasMes' && !showConfigModal ? 'active' : ''
-            }`}
+            className={`gtl-nav-item ${activeView === 'ventasMes' && !showConfigModal ? 'active' : ''
+              }`}
             onClick={() => {
               setActiveView('ventasMes');
               setSelectedOperatorCode(null);
@@ -1624,9 +1651,8 @@ export default function App() {
 
           {(userRole === 'admin' || userRole === 'tl') && (
             <div
-              className={`gtl-nav-item ${
-                activeView === 'planilla' && !showConfigModal ? 'active' : ''
-              }`}
+              className={`gtl-nav-item ${activeView === 'planilla' && !showConfigModal ? 'active' : ''
+                }`}
               onClick={() => {
                 setActiveView('planilla');
                 setSelectedOperatorCode(null);
@@ -1645,9 +1671,8 @@ export default function App() {
 
           {(userRole === 'admin' || userRole === 'tl') && (
             <div
-              className={`gtl-nav-item ${
-                activeView === 'ordenesCampanas' && !showConfigModal ? 'active' : ''
-              }`}
+              className={`gtl-nav-item ${activeView === 'ordenesCampanas' && !showConfigModal ? 'active' : ''
+                }`}
               onClick={() => {
                 setActiveView('ordenesCampanas');
                 setSelectedOperatorCode(null);
@@ -1666,9 +1691,8 @@ export default function App() {
 
           {(userRole === 'admin' || userRole === 'tl') && (
             <div
-              className={`gtl-nav-item ${
-                activeView === 'reporteCampanas' && !showConfigModal ? 'active' : ''
-              }`}
+              className={`gtl-nav-item ${activeView === 'reporteCampanas' && !showConfigModal ? 'active' : ''
+                }`}
               onClick={() => {
                 setActiveView('reporteCampanas');
                 setSelectedOperatorCode(null);
@@ -1686,9 +1710,8 @@ export default function App() {
           )}
 
           <div
-            className={`gtl-nav-item ${
-              activeView === 'errores' && !showConfigModal ? 'active' : ''
-            }`}
+            className={`gtl-nav-item ${activeView === 'errores' && !showConfigModal ? 'active' : ''
+              }`}
             onClick={() => {
               setActiveView('errores');
               setSelectedOperatorCode(null);
@@ -1706,9 +1729,8 @@ export default function App() {
           </div>
 
           <div
-            className={`gtl-nav-item ${
-              activeView === 'reportes' && !showConfigModal ? 'active' : ''
-            }`}
+            className={`gtl-nav-item ${activeView === 'reportes' && !showConfigModal ? 'active' : ''
+              }`}
             onClick={() => {
               setActiveView('reportes');
               setSelectedOperatorCode(null);
@@ -1738,9 +1760,8 @@ export default function App() {
 
           {userRole === 'admin' && (
             <div
-              className={`gtl-nav-item ${
-                activeView === 'usuarios' && !showConfigModal ? 'active' : ''
-              }`}
+              className={`gtl-nav-item ${activeView === 'usuarios' && !showConfigModal ? 'active' : ''
+                }`}
               onClick={() => {
                 setActiveView('usuarios');
                 setSelectedOperatorCode(null);
@@ -1759,9 +1780,8 @@ export default function App() {
 
         <div className="gtl-sidebar-footer">
           <div
-            className={`gtl-user-card ${
-              activeView === 'perfil' && !showConfigModal ? 'active' : ''
-            }`}
+            className={`gtl-user-card ${activeView === 'perfil' && !showConfigModal ? 'active' : ''
+              }`}
             onClick={() => {
               setActiveView('perfil');
               setSelectedOperatorCode(null);
@@ -1784,36 +1804,35 @@ export default function App() {
             <div
               className="gtl-user-avatar"
               style={
-                userAvatar.type === 'image' && userAvatar.imageData
+                userProfile?.avatar_url || (userAvatar.type === 'image' && userAvatar.imageData)
                   ? { background: 'transparent', borderColor: 'rgba(255,255,255,0.25)' }
                   : {
-                      background: userAvatar.color || '#06B6D4',
-                      color: '#FFFFFF',
-                      borderColor: 'rgba(255,255,255,0.22)',
-                    }
+                    background: 'var(--gtl-accent-gradient)',
+                    color: 'var(--gtl-accent-text, #FFFFFF)',
+                    borderColor: 'var(--gtl-accent-border)',
+                  }
               }
             >
-              {userAvatar.type === 'image' && userAvatar.imageData ? (
+              {userProfile?.avatar_url ? (
+                <img
+                  src={userProfile.avatar_url}
+                  alt="Avatar"
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }}
+                />
+              ) : userAvatar.type === 'image' && userAvatar.imageData ? (
                 <img
                   src={userAvatar.imageData}
                   alt="Avatar"
-                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }}
                 />
               ) : (
                 <span>
                   {(() => {
-                    const info = operatorDirectory.get(currentOperatorCode);
-                    const fullName = String(
-                      info?.operador ||
-                        userProfile?.username ||
-                        session.user?.email?.split('@')[0] ||
-                        'US'
-                    ).trim();
-                    const parts = fullName.split(/\s+/).filter(Boolean);
+                    const parts = String(displayUserName || 'US').trim().split(/\s+/).filter(Boolean);
                     if (parts.length >= 2) {
                       return (parts[0][0] + parts[1][0]).toUpperCase();
                     }
-                    return fullName.slice(0, 2).toUpperCase();
+                    return (parts[0] || 'US').slice(0, 2).toUpperCase();
                   })()}
                 </span>
               )}
@@ -1821,11 +1840,9 @@ export default function App() {
             <div className="gtl-user-meta">
               <div
                 className="gtl-user-email"
-                title={userProfile?.username || session.user?.email}
+                title={displayUserName}
               >
-                {userProfile?.username ||
-                  session.user?.email?.split('@')[0] ||
-                  'Usuario'}
+                {displayUserName}
               </div>
               <span className="gtl-role-pill">
                 {roleLabelMap[userRole] || userRole}
@@ -1837,6 +1854,25 @@ export default function App() {
               style={{ color: 'var(--text-muted)', flexShrink: 0 }}
             />
           </div>
+
+          {(userRole === 'tl' || userRole === 'admin') && (
+            <button
+              type="button"
+              className="gtl-sidebar-profile-btn"
+              onClick={() => {
+                setShowProfileModal(true);
+                setMobileMenuOpen(false);
+              }}
+              title="Configura tu perfil personal"
+            >
+              <UserCog size={14} />
+              {!sidebarCollapsed && (
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  Configura tu perfil personal
+                </span>
+              )}
+            </button>
+          )}
 
           <div className="gtl-sync-status">
             <Activity
@@ -1899,11 +1935,11 @@ export default function App() {
         style={
           bgMode === 'custom' && customBgData
             ? {
-                backgroundImage: `url(${customBgData})`,
-                backgroundSize: 'cover',
-                backgroundPosition: 'center',
-                backgroundAttachment: 'fixed',
-              }
+              backgroundImage: `url(${customBgData})`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+              backgroundAttachment: 'fixed',
+            }
             : undefined
         }
       >
@@ -2564,6 +2600,7 @@ export default function App() {
             userRole={userRole}
             profile={userProfile}
             currentOperatorCode={currentOperatorCode}
+            displayUserName={displayUserName}
           />
         )}
 
@@ -2573,6 +2610,7 @@ export default function App() {
             operatorDirectoryList={allOperatorsDirectoryList}
             currentOperatorCode={currentOperatorCode}
             userRole={userRole}
+            displayUserName={displayUserName}
           />
         )}
 
@@ -2621,6 +2659,8 @@ export default function App() {
             planillaSheetData={planillaSheetData}
             userAvatar={userAvatar}
             saveUserPreferences={saveUserPreferences}
+            onOpenPersonalProfile={() => setShowProfileModal(true)}
+            accentUserKey={accentUserKey}
           />
         )}
 
@@ -2631,6 +2671,20 @@ export default function App() {
           />
         )}
       </main>
+
+      {showProfileModal && (userRole === 'tl' || userRole === 'admin') && (
+        <ProfileModal
+          profile={userProfile}
+          displayUserName={displayUserName}
+          accentUserKey={accentUserKey}
+          onClose={() => setShowProfileModal(false)}
+          onProfileUpdated={({ display_name, avatar_url }) => {
+            setUserProfile((prev) =>
+              prev ? { ...prev, display_name, avatar_url } : prev
+            );
+          }}
+        />
+      )}
 
       {showReportModal && (
         <ReportOrderModal

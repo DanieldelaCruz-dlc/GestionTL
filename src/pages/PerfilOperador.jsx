@@ -11,12 +11,14 @@ import {
   Camera,
   X,
   RotateCcw,
+  UserCog,
 } from 'lucide-react';
 import { getFlag } from './Operators';
 import { supabase } from '../utils/supabaseClient';
 import OrderIdButton from '../components/OrderIdButton';
 import ResponsiveErrorCards from '../components/ResponsiveErrorCards';
 import MiPlanillaMensual from '../components/MiPlanillaMensual';
+import ThemeColorPicker from '../components/ThemeColorPicker';
 import { parseErrorDate } from '../utils/dateUtils';
 
 const AVATAR_COLORS = [
@@ -116,6 +118,8 @@ export default function PerfilOperador({
   planillaSheetData = [],
   userAvatar = { type: 'color', color: '#06B6D4', imageData: '' },
   saveUserPreferences,
+  onOpenPersonalProfile,
+  accentUserKey = 'default',
 }) {
   const [selectedMonth, setSelectedMonth] = useState(() => new Date().getMonth() + 1);
   const [selectedYear, setSelectedYear] = useState(() => new Date().getFullYear());
@@ -498,6 +502,25 @@ export default function PerfilOperador({
           </div>
 
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            {(userRole === 'tl' || userRole === 'admin') && onOpenPersonalProfile && (
+              <button
+                type="button"
+                className="gtl-btn-secondary"
+                onClick={onOpenPersonalProfile}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <UserCog size={15} />
+                <span>Configura tu perfil personal</span>
+              </button>
+            )}
+
             {userRole !== 'operador' && (
               <div ref={opComboRef} style={{ position: 'relative', minWidth: '270px' }}>
                 <div className="gtl-input-icon-wrap">
@@ -1169,6 +1192,10 @@ export default function PerfilOperador({
                   <span>Volver a color predeterminado / Quitar foto</span>
                 </button>
               )}
+            </div>
+
+            <div style={{ marginTop: '14px' }}>
+              <ThemeColorPicker userKey={accentUserKey} />
             </div>
           </div>
         </div>

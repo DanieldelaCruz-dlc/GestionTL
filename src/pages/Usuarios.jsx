@@ -73,6 +73,7 @@ export default function Usuarios({ currentUserId = '', onProfilesChanged }) {
     operator_code: '',
     role: 'operador',
     team_leader_name: '',
+    display_name: '',
   });
   const [savingEdit, setSavingEdit] = useState(false);
   const [togglingTrashId, setTogglingTrashId] = useState('');
@@ -90,7 +91,7 @@ export default function Usuarios({ currentUserId = '', onProfilesChanged }) {
     try {
       const { data, error } = await supabase
         .from('profiles')
-        .select('id, username, role, operator_code, team_leader_name, password_visible, deleted_at')
+        .select('id, username, role, operator_code, team_leader_name, display_name, password_visible, deleted_at')
         .order('username', { ascending: true });
 
       if (error) throw error;
@@ -225,6 +226,7 @@ export default function Usuarios({ currentUserId = '', onProfilesChanged }) {
         profile.operator_code || String(profile.username || '').toUpperCase(),
       role: profile.role || 'operador',
       team_leader_name: profile.team_leader_name || '',
+      display_name: profile.display_name || '',
     });
   };
 
@@ -248,6 +250,12 @@ export default function Usuarios({ currentUserId = '', onProfilesChanged }) {
       });
 
       if (error) throw error;
+
+      const { error: dnError } = await supabase
+        .from('profiles')
+        .update({ display_name: editForm.display_name.trim() || null })
+        .eq('id', editingUser.id);
+      if (dnError) throw dnError;
 
       setFeedback({
         type: 'success',
@@ -796,9 +804,9 @@ export default function Usuarios({ currentUserId = '', onProfilesChanged }) {
                           <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
                             {profile.deleted_at
                               ? new Date(profile.deleted_at).toLocaleString('es-PE', {
-                                  dateStyle: 'medium',
-                                  timeStyle: 'short',
-                                })
+                                dateStyle: 'medium',
+                                timeStyle: 'short',
+                              })
                               : '-'}
                           </span>
                         ) : (
@@ -1039,7 +1047,7 @@ export default function Usuarios({ currentUserId = '', onProfilesChanged }) {
                         prev.role === 'operador' &&
                         (prev.operator_code === '' ||
                           prev.operator_code.toUpperCase() ===
-                            prev.username.trim().toUpperCase());
+                          prev.username.trim().toUpperCase());
                       return {
                         ...prev,
                         username: nextUsername,
@@ -1125,6 +1133,32 @@ export default function Usuarios({ currentUserId = '', onProfilesChanged }) {
                     setEditForm((prev) => ({
                       ...prev,
                       team_leader_name: e.target.value,
+                    }))
+                  }
+                />
+              </div>
+
+              <div>
+                <label
+                  style={{
+                    display: 'block',
+                    fontSize: '11px',
+                    color: 'var(--text-secondary)',
+                    marginBottom: '4px',
+                    fontWeight: 700,
+                  }}
+                >
+                  NOMBRE PARA MOSTRAR (OPCIONAL — DISPLAY_NAME)
+                </label>
+                <input
+                  type="text"
+                  className="gtl-input"
+                  placeholder="Ej. Carlos Tello"
+                  value={editForm.display_name}
+                  onChange={(e) =>
+                    setEditForm((prev) => ({
+                      ...prev,
+                      display_name: e.target.value,
                     }))
                   }
                 />
