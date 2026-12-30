@@ -50,7 +50,66 @@ const STATUS_STYLE_MAP = {
 };
 
 const QUICK_CHIPS = ['LISTO', 'Todo gud', 'Reportado a verificación', "Asignar:"];
+const POSTIT_QUICK_CHIPS = ['LISTO', 'Todo gud', 'Reportado a verificación'];
 const TL_RESPONSE_STATUSES = ['EVALUADO', 'CORREGIDO', 'NO ASUMIR', 'ASUMIR'];
+
+const POSTIT_THEMES = {
+  'CORREGIR VENTA': {
+    bar: '#eab308',
+    light: { bg: '#fef9c3', border: '#eab308', activeBg: '#fde047', activeBorder: '#ca8a04', text: '#422006' },
+    dark: { bg: 'rgba(234, 179, 8, 0.16)', border: '#eab308', activeBg: 'rgba(202, 138, 4, 0.36)', activeBorder: '#facc15', text: '#fef9c3' },
+  },
+  'RECHAZO AJENO': {
+    bar: '#ef4444',
+    light: { bg: '#fee2e2', border: '#ef4444', activeBg: '#fca5a5', activeBorder: '#b91c1c', text: '#450a0a' },
+    dark: { bg: 'rgba(239, 68, 68, 0.16)', border: '#ef4444', activeBg: 'rgba(185, 28, 28, 0.38)', activeBorder: '#f87171', text: '#fee2e2' },
+  },
+  'TRASH AJENO': {
+    bar: '#f97316',
+    light: { bg: '#ffedd5', border: '#f97316', activeBg: '#fdba74', activeBorder: '#c2410c', text: '#431407' },
+    dark: { bg: 'rgba(249, 115, 22, 0.16)', border: '#f97316', activeBg: 'rgba(194, 65, 12, 0.38)', activeBorder: '#fb923c', text: '#ffedd5' },
+  },
+  'VERIFICAR VENTA': {
+    bar: '#22c55e',
+    light: { bg: '#dcfce7', border: '#22c55e', activeBg: '#86efac', activeBorder: '#15803d', text: '#052e16' },
+    dark: { bg: 'rgba(34, 197, 94, 0.16)', border: '#22c55e', activeBg: 'rgba(21, 128, 61, 0.38)', activeBorder: '#4ade80', text: '#dcfce7' },
+  },
+  'ESCUCHAR AUDIO': {
+    bar: '#3b82f6',
+    light: { bg: '#dbeafe', border: '#3b82f6', activeBg: '#93c5fd', activeBorder: '#1d4ed8', text: '#172554' },
+    dark: { bg: 'rgba(59, 130, 246, 0.16)', border: '#3b82f6', activeBg: 'rgba(29, 78, 216, 0.38)', activeBorder: '#60a5fa', text: '#dbeafe' },
+  },
+  'AUTOGUARDADO / RECALL CON INFORMACION': {
+    bar: '#9333ea',
+    light: { bg: '#f3e8ff', border: '#9333ea', activeBg: '#d8b4fe', activeBorder: '#7e22ce', text: '#3b0764' },
+    dark: { bg: 'rgba(147, 51, 234, 0.16)', border: '#a855f7', activeBg: 'rgba(126, 34, 206, 0.38)', activeBorder: '#c084fc', text: '#f3e8ff' },
+  },
+  OTROS: {
+    bar: '#64748b',
+    light: { bg: '#f1f5f9', border: '#64748b', activeBg: '#cbd5e1', activeBorder: '#334155', text: '#0f172a' },
+    dark: { bg: 'rgba(100, 116, 139, 0.18)', border: '#64748b', activeBg: 'rgba(71, 85, 105, 0.42)', activeBorder: '#94a3b8', text: '#f1f5f9' },
+  },
+};
+
+function formatShortTimePE(isoStr) {
+  if (!isoStr) return '';
+  try {
+    return new Intl.DateTimeFormat('es-PE', {
+      timeZone: 'America/Lima',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(new Date(isoStr));
+  } catch {
+    return '';
+  }
+}
+
+function extractShortOpCode(code) {
+  const str = String(code || '').trim();
+  const m = str.match(/(\d+)$/);
+  return m ? m[1] : str;
+}
 const TEAMS_QUICK_CHIPS = [
   'Recall con informacion',
   'Recall sin informacion',
@@ -224,6 +283,23 @@ export default function Reportes({
   // Estado de respuesta rápida por fila (report.id -> { status, response })
   const [drafts, setDrafts] = useState({});
   const [savingId, setSavingId] = useState('');
+
+  // Estado del Tablero de Post-its (Pendientes)
+  const [activePostitId, setActivePostitId] = useState(null);
+  const [peelingIds, setPeelingIds] = useState({});
+  const [isDark, setIsDark] = useState(
+    () => typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === 'dark'
+  );
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+    const target = document.documentElement;
+    const observer = new MutationObserver(() => {
+      setIsDark(target.getAttribute('data-theme') === 'dark');
+    });
+    observer.observe(target, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
+  }, []);
 
   // Mini-modales de copiado rápido (Solo Admin / TL)
   const [excelModalData, setExcelModalData] = useState(null);
@@ -406,18 +482,43 @@ export default function Reportes({
 
       if (error) throw error;
 
-      if (updatedReport) {
-        setReports((prev) =>
-          prev.map((r) => (r.id === rep.id ? updatedReport : r))
-        );
+      const isArchivingFromPending =
+        managerTab === 'pendientes' && rep.status === 'PENDIENTE';
+
+      if (isArchivingFromPending && updatedReport) {
+        setPeelingIds((prev) => ({ ...prev, [rep.id]: true }));
+        setFeedbackMsg(`Reporte de orden ${rep.order_id} guardado como ${draft.status}.`);
+        if (onReportsChanged) onReportsChanged();
+        setTimeout(() => {
+          setReports((prev) =>
+            prev.map((r) => (r.id === rep.id ? updatedReport : r))
+          );
+          setPeelingIds((prev) => {
+            const next = { ...prev };
+            delete next[rep.id];
+            return next;
+          });
+          setActivePostitId((prev) => (prev === rep.id ? null : prev));
+          setDrafts((prev) => {
+            const next = { ...prev };
+            delete next[rep.id];
+            return next;
+          });
+        }, 460);
+      } else {
+        if (updatedReport) {
+          setReports((prev) =>
+            prev.map((r) => (r.id === rep.id ? updatedReport : r))
+          );
+        }
+        setDrafts((prev) => {
+          const next = { ...prev };
+          delete next[rep.id];
+          return next;
+        });
+        setFeedbackMsg(`Reporte de orden ${rep.order_id} guardado como ${draft.status}.`);
+        if (onReportsChanged) onReportsChanged();
       }
-      setDrafts((prev) => {
-        const next = { ...prev };
-        delete next[rep.id];
-        return next;
-      });
-      setFeedbackMsg(`Reporte de orden ${rep.order_id} guardado como ${draft.status}.`);
-      if (onReportsChanged) onReportsChanged();
     } catch (err) {
       console.error('Error al responder reporte:', err);
       setErrorMsg(err?.message || 'No se pudo guardar la respuesta.');
@@ -911,7 +1012,473 @@ export default function Reportes({
         )}
       </div>
 
-      {/* Lista de Reportes */}
+      {/* Lista / Tablero de Reportes */}
+      {managerTab === 'pendientes' ? (
+        loading ? (
+          <div className="gtl-card" style={{ textAlign: 'center', padding: '28px', color: 'var(--text-secondary)' }}>
+            Cargando reportes desde Supabase...
+          </div>
+        ) : (
+          (() => {
+            const knownTypesSet = new Set(REPORT_TYPES);
+            const sortedFifo = [...managerVisibleReports].sort(
+              (a, b) => new Date(a.created_at) - new Date(b.created_at)
+            );
+            const allColumns = REPORT_TYPES.map((type) => ({
+              type,
+              items: sortedFifo.filter(
+                (r) => String(r.report_type || '').trim().toUpperCase() === type
+              ),
+            }));
+            const othersItems = sortedFifo.filter(
+              (r) => !knownTypesSet.has(String(r.report_type || '').trim().toUpperCase())
+            );
+            if (othersItems.length > 0) {
+              allColumns.push({ type: 'OTROS', items: othersItems });
+            }
+            const columns = allColumns.filter((col) => col.items.length > 0);
+            const totalPendientes = columns.reduce((acc, col) => acc + col.items.length, 0);
+
+            if (totalPendientes === 0) {
+              return (
+                <div
+                  className="gtl-card"
+                  style={{
+                    textAlign: 'center',
+                    padding: '32px 18px',
+                    color: 'var(--text-secondary)',
+                    fontWeight: 700,
+                    fontSize: '14px',
+                  }}
+                >
+                  ✅ ¡Todo al día! No hay reportes pendientes con los filtros actuales.
+                </div>
+              );
+            }
+
+            const colsClass =
+              columns.length === 1 ? 'cols-1' : columns.length === 2 ? 'cols-2' : '';
+
+            return (
+              <div className={`gtl-postit-board ${colsClass}`}>
+                {columns.map((col) => {
+                  const themeDef = POSTIT_THEMES[col.type] || POSTIT_THEMES.OTROS;
+                  const modePalette = isDark ? themeDef.dark : themeDef.light;
+                  return (
+                    <div
+                      key={col.type}
+                      style={{
+                        minWidth: 0,
+                        background: 'var(--bg-card)',
+                        border: '1px solid var(--border-color)',
+                        borderTop: `4px solid ${themeDef.bar}`,
+                        borderRadius: '10px',
+                        padding: '10px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '10px',
+                        boxShadow: 'var(--shadow-soft)',
+                      }}
+                    >
+                      {/* Encabezado de columna */}
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '6px',
+                          paddingBottom: '6px',
+                          borderBottom: '1px solid var(--border-color)',
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: '11.5px',
+                            fontWeight: 900,
+                            letterSpacing: '0.03em',
+                            color: 'var(--text-primary)',
+                            textTransform: 'uppercase',
+                          }}
+                        >
+                          {col.type}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: '11px',
+                            fontWeight: 800,
+                            padding: '1px 8px',
+                            borderRadius: '999px',
+                            background: modePalette.bg,
+                            color: isDark ? modePalette.text : themeDef.light.activeBorder,
+                            border: `1px solid ${modePalette.border}`,
+                          }}
+                        >
+                          {col.items.length}
+                        </span>
+                      </div>
+
+                      {/* Post-its en orden FIFO (más antiguo arriba) */}
+                      {col.items.length === 0 ? (
+                        <div
+                          style={{
+                            textAlign: 'center',
+                            padding: '18px 8px',
+                            fontSize: '11.5px',
+                            color: 'var(--text-muted)',
+                            fontStyle: 'italic',
+                          }}
+                        >
+                          Sin pendientes
+                        </div>
+                      ) : (
+                        col.items.map((rep) => {
+                          const isActive = activePostitId === rep.id;
+                          const isPeeling = Boolean(peelingIds[rep.id]);
+                          const draft = getDraft(rep);
+                          const cleanId =
+                            String(rep.order_id || '').replace(/[^\d]/g, '').trim() ||
+                            rep.order_id;
+                          const shortCode = extractShortOpCode(rep.operator_code);
+                          const shortTime = formatShortTimePE(rep.created_at);
+
+                          return (
+                            <div
+                              key={rep.id}
+                              className={`gtl-postit-card ${isActive ? 'active' : ''} ${
+                                isPeeling ? 'gtl-postit-peel-out' : ''
+                              }`}
+                              onClick={() => {
+                                if (!isActive) setActivePostitId(rep.id);
+                              }}
+                              style={{
+                                background: isActive ? modePalette.activeBg : modePalette.bg,
+                                border: `1px solid ${
+                                  isActive ? modePalette.activeBorder : modePalette.border
+                                }`,
+                                borderTop: `4px solid ${
+                                  isActive ? modePalette.activeBorder : modePalette.border
+                                }`,
+                                color: modePalette.text,
+                                cursor: isActive ? 'default' : 'pointer',
+                              }}
+                            >
+                              {/* Cabecera del Post-it */}
+                              <div
+                                onClick={(e) => {
+                                  if (isActive) {
+                                    e.stopPropagation();
+                                    setActivePostitId(null);
+                                  }
+                                }}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: '6px',
+                                  cursor: 'pointer',
+                                  marginBottom: '4px',
+                                }}
+                              >
+                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                                  <span
+                                    style={{
+                                      fontFamily: 'monospace',
+                                      fontWeight: 900,
+                                      fontSize: '13.5px',
+                                    }}
+                                  >
+                                    #{cleanId}
+                                  </span>
+                                  {isActive && (
+                                    <span
+                                      style={{
+                                        fontSize: '10px',
+                                        fontWeight: 800,
+                                        padding: '1px 6px',
+                                        borderRadius: '999px',
+                                        background: isDark
+                                          ? 'rgba(0,0,0,0.35)'
+                                          : 'rgba(255,255,255,0.7)',
+                                        color: modePalette.text,
+                                      }}
+                                    >
+                                      ⚡ En revisión
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                  <span style={{ fontSize: '10.5px', fontWeight: 700, opacity: 0.78 }}>
+                                    {shortTime}
+                                  </span>
+                                  {isActive && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setActivePostitId(null);
+                                      }}
+                                      title="Contraer"
+                                      style={{
+                                        background: 'transparent',
+                                        border: 'none',
+                                        color: modePalette.text,
+                                        cursor: 'pointer',
+                                        padding: '1px',
+                                        display: 'inline-flex',
+                                      }}
+                                    >
+                                      <X size={14} />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* Operador + código corto */}
+                              <div
+                                style={{
+                                  fontSize: '11.5px',
+                                  fontWeight: 700,
+                                  opacity: 0.9,
+                                  marginBottom: '4px',
+                                  whiteSpace: isActive ? 'normal' : 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                }}
+                              >
+                                {rep.operator_name} • {shortCode}
+                              </div>
+
+                              {!isActive ? (
+                                /* Estado Compacto: 1 línea truncada */
+                                <div
+                                  style={{
+                                    fontSize: '11.5px',
+                                    opacity: 0.85,
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                  }}
+                                >
+                                  {rep.operator_comment || 'Sin comentario'}
+                                </div>
+                              ) : (
+                                /* Estado Expandido / En Trabajo */
+                                <div
+                                  onClick={(e) => e.stopPropagation()}
+                                  style={{
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: '8px',
+                                    marginTop: '6px',
+                                    paddingTop: '6px',
+                                    borderTop: `1px dashed ${modePalette.activeBorder}`,
+                                  }}
+                                >
+                                  {/* Campaña + TL */}
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', fontSize: '10.5px', fontWeight: 700 }}>
+                                    <span
+                                      style={{
+                                        padding: '1px 6px',
+                                        borderRadius: '4px',
+                                        background: isDark ? 'rgba(0,0,0,0.28)' : 'rgba(255,255,255,0.65)',
+                                      }}
+                                    >
+                                      {rep.campaign}
+                                    </span>
+                                    <span
+                                      style={{
+                                        padding: '1px 6px',
+                                        borderRadius: '4px',
+                                        background: isDark ? 'rgba(0,0,0,0.28)' : 'rgba(255,255,255,0.65)',
+                                      }}
+                                    >
+                                      TL: {rep.team_leader}
+                                    </span>
+                                  </div>
+
+                                  {/* Comentario completo */}
+                                  <div
+                                    style={{
+                                      fontSize: '12px',
+                                      lineHeight: 1.4,
+                                      whiteSpace: 'pre-wrap',
+                                      wordBreak: 'break-word',
+                                      padding: '6px 8px',
+                                      borderRadius: '6px',
+                                      background: isDark ? 'rgba(0,0,0,0.26)' : 'rgba(255,255,255,0.65)',
+                                    }}
+                                  >
+                                    {rep.operator_comment || 'Sin comentario'}
+                                  </div>
+
+                                  {/* Botones rápidos: Excel | Teams | Ver | Audio */}
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+                                    {isManager && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          className="gtl-btn-secondary"
+                                          title="Copiar para Excel de Correcciones (Verificación)"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            openExcelModal(rep, cleanId);
+                                          }}
+                                          style={{
+                                            padding: '4px 7px',
+                                            fontSize: '10.5px',
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: '3px',
+                                            fontWeight: 700,
+                                          }}
+                                        >
+                                          <FileSpreadsheet size={11} />
+                                          <span>Excel</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="gtl-btn-secondary"
+                                          title="Copiar reporte para grupo de Teams"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            openTeamsModal(rep, cleanId);
+                                          }}
+                                          style={{
+                                            padding: '4px 7px',
+                                            fontSize: '10.5px',
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: '3px',
+                                            fontWeight: 700,
+                                          }}
+                                        >
+                                          <MessageSquare size={11} />
+                                          <span>Teams</span>
+                                        </button>
+                                      </>
+                                    )}
+                                    <a
+                                      href={`https://panel.2wcall.com/order/change/${cleanId}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="gtl-btn-secondary"
+                                      style={{
+                                        padding: '4px 7px',
+                                        fontSize: '10.5px',
+                                        textDecoration: 'none',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '3px',
+                                        fontWeight: 700,
+                                      }}
+                                    >
+                                      <ExternalLink size={11} />
+                                      <span>Ver</span>
+                                    </a>
+                                    <a
+                                      href={`https://panel.2wcall.com/order/index/view/${cleanId}#call_records`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="gtl-btn-secondary"
+                                      style={{
+                                        padding: '4px 7px',
+                                        fontSize: '10.5px',
+                                        textDecoration: 'none',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '3px',
+                                        fontWeight: 700,
+                                      }}
+                                    >
+                                      <Headphones size={11} />
+                                      <span>Audio</span>
+                                    </a>
+                                  </div>
+
+                                  {/* Controles de respuesta del TL */}
+                                  <select
+                                    className="gtl-select"
+                                    style={{ width: '100%', fontSize: '11.5px', padding: '5px 8px', fontWeight: 700 }}
+                                    value={draft.status}
+                                    onChange={(e) => updateDraft(rep.id, { status: e.target.value })}
+                                  >
+                                    {TL_RESPONSE_STATUSES.map((s) => (
+                                      <option key={s} value={s}>
+                                        {s}
+                                      </option>
+                                    ))}
+                                  </select>
+
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                                    {POSTIT_QUICK_CHIPS.map((chip) => (
+                                      <button
+                                        key={chip}
+                                        type="button"
+                                        className="gtl-btn-secondary"
+                                        onClick={() => updateDraft(rep.id, { response: chip })}
+                                        style={{
+                                          padding: '3px 8px',
+                                          fontSize: '10px',
+                                          borderRadius: '999px',
+                                          fontWeight: 700,
+                                        }}
+                                      >
+                                        {chip}
+                                      </button>
+                                    ))}
+                                  </div>
+
+                                  <input
+                                    type="text"
+                                    className="gtl-input"
+                                    style={{ width: '100%', fontSize: '11.5px', padding: '6px 8px' }}
+                                    placeholder="Escribe una respuesta..."
+                                    value={draft.response}
+                                    onChange={(e) => updateDraft(rep.id, { response: e.target.value })}
+                                  />
+
+                                  <button
+                                    type="button"
+                                    className="gtl-btn-primary"
+                                    disabled={savingId === rep.id || isPeeling}
+                                    onClick={(e) => handleSaveResponse(rep, e)}
+                                    style={{
+                                      width: '100%',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      gap: '5px',
+                                      padding: '7px 10px',
+                                      fontSize: '12px',
+                                      fontWeight: 800,
+                                    }}
+                                  >
+                                    <Send size={12} />
+                                    <span>
+                                      {savingId === rep.id
+                                        ? 'Guardando...'
+                                        : isPeeling
+                                          ? 'Archivando...'
+                                          : 'Responder y Archivar'}
+                                    </span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()
+        )
+      ) : (
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         {loading ? (
           <div className="gtl-card" style={{ textAlign: 'center', padding: '28px', color: 'var(--text-secondary)' }}>
@@ -1169,6 +1736,7 @@ export default function Reportes({
           })
         )}
       </div>
+      )}
 
       {/* MINI-MODAL EXCEL (CORRECCIONES VERIFICACIÓN) */}
       {isManager && excelModalData && (

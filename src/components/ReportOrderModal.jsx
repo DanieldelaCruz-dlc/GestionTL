@@ -4,13 +4,11 @@ import { supabase } from '../utils/supabaseClient';
 
 export const REPORT_TYPES = [
   'CORREGIR VENTA',
+  'VERIFICAR VENTA',
   'RECHAZO AJENO',
-  'NUMERO NO EXISTE',
-  'ORDEN TEST',
   'TRASH AJENO',
   'ESCUCHAR AUDIO',
   'AUTOGUARDADO / RECALL CON INFORMACION',
-  'VENTA',
 ];
 
 export const REPORT_CAMPAIGNS = [
@@ -76,8 +74,8 @@ export default function ReportOrderModal({
         userRole === 'admin'
           ? 'ADMINISTRADOR'
           : userRole === 'tl'
-          ? String(teamLeader || operatorCode || 'TEAM LEADER').trim()
-          : String(teamLeader || 'Sin asignar').trim();
+            ? String(teamLeader || operatorCode || 'TEAM LEADER').trim()
+            : String(teamLeader || 'Sin asignar').trim();
 
       const payload = {
         operator_code: String(operatorCode || '').trim().toUpperCase() || 'SIN_CODIGO',
