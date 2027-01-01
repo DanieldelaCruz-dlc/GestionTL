@@ -49,9 +49,36 @@ const STATUS_STYLE_MAP = {
   },
 };
 
-const QUICK_CHIPS = ['LISTO', 'Todo gud', 'Reportado a verificación', "Asignar:"];
-const POSTIT_QUICK_CHIPS = ['LISTO', 'Todo gud', 'Reportado a verificación'];
+const QUICK_CHIPS = ['LISTO', 'Todo gud', 'Reportado a verificación', 'Asignar: '];
+const POSTIT_QUICK_CHIPS = ['LISTO', 'Todo gud', 'Reportado a verificación', 'Asignar: '];
 const TL_RESPONSE_STATUSES = ['EVALUADO', 'CORREGIDO', 'NO ASUMIR', 'ASUMIR'];
+
+const STATUS_BUTTON_THEMES = {
+  EVALUADO: {
+    activeBg: '#0891b2',
+    activeBorder: '#0e7490',
+    accent: '#0891b2',
+    darkAccent: '#22d3ee',
+  },
+  CORREGIDO: {
+    activeBg: '#16a34a',
+    activeBorder: '#15803d',
+    accent: '#15803d',
+    darkAccent: '#4ade80',
+  },
+  'NO ASUMIR': {
+    activeBg: '#b45309',
+    activeBorder: '#92400e',
+    accent: '#b45309',
+    darkAccent: '#fbbf24',
+  },
+  ASUMIR: {
+    activeBg: '#dc2626',
+    activeBorder: '#b91c1c',
+    accent: '#dc2626',
+    darkAccent: '#f87171',
+  },
+};
 
 const POSTIT_THEMES = {
   'CORREGIR VENTA': {
@@ -452,6 +479,22 @@ export default function Reportes({
     });
   };
 
+  const activePostitReport = useMemo(() => {
+    if (!activePostitId) return null;
+    return reports.find((r) => r.id === activePostitId) || null;
+  }, [reports, activePostitId]);
+
+  useEffect(() => {
+    if (!activePostitId) return;
+    const handleEsc = (e) => {
+      if (e.key === 'Escape' && !excelModalData && !teamsModalData) {
+        setActivePostitId(null);
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [activePostitId, excelModalData, teamsModalData]);
+
   const handleSaveResponse = async (rep, e) => {
     if (e && typeof e.preventDefault === 'function') {
       e.preventDefault();
@@ -486,6 +529,7 @@ export default function Reportes({
         managerTab === 'pendientes' && rep.status === 'PENDIENTE';
 
       if (isArchivingFromPending && updatedReport) {
+        setActivePostitId(null);
         setPeelingIds((prev) => ({ ...prev, [rep.id]: true }));
         setFeedbackMsg(`Reporte de orden ${rep.order_id} guardado como ${draft.status}.`);
         if (onReportsChanged) onReportsChanged();
@@ -498,7 +542,6 @@ export default function Reportes({
             delete next[rep.id];
             return next;
           });
-          setActivePostitId((prev) => (prev === rep.id ? null : prev));
           setDrafts((prev) => {
             const next = { ...prev };
             delete next[rep.id];
@@ -1134,7 +1177,6 @@ export default function Reportes({
                         col.items.map((rep) => {
                           const isActive = activePostitId === rep.id;
                           const isPeeling = Boolean(peelingIds[rep.id]);
-                          const draft = getDraft(rep);
                           const cleanId =
                             String(rep.order_id || '').replace(/[^\d]/g, '').trim() ||
                             rep.order_id;
@@ -1144,38 +1186,26 @@ export default function Reportes({
                           return (
                             <div
                               key={rep.id}
-                              className={`gtl-postit-card ${isActive ? 'active' : ''} ${
-                                isPeeling ? 'gtl-postit-peel-out' : ''
-                              }`}
-                              onClick={() => {
-                                if (!isActive) setActivePostitId(rep.id);
-                              }}
+                              className={`gtl-postit-card ${isActive ? 'active' : ''} ${isPeeling ? 'gtl-postit-peel-out' : ''
+                                }`}
+                              onClick={() => setActivePostitId(rep.id)}
                               style={{
                                 background: isActive ? modePalette.activeBg : modePalette.bg,
-                                border: `1px solid ${
-                                  isActive ? modePalette.activeBorder : modePalette.border
-                                }`,
-                                borderTop: `4px solid ${
-                                  isActive ? modePalette.activeBorder : modePalette.border
-                                }`,
+                                border: `1px solid ${isActive ? modePalette.activeBorder : modePalette.border
+                                  }`,
+                                borderTop: `4px solid ${isActive ? modePalette.activeBorder : modePalette.border
+                                  }`,
                                 color: modePalette.text,
-                                cursor: isActive ? 'default' : 'pointer',
+                                cursor: 'pointer',
                               }}
                             >
-                              {/* Cabecera del Post-it */}
+                              {/* Cabecera compacta del Post-it */}
                               <div
-                                onClick={(e) => {
-                                  if (isActive) {
-                                    e.stopPropagation();
-                                    setActivePostitId(null);
-                                  }
-                                }}
                                 style={{
                                   display: 'flex',
                                   alignItems: 'center',
                                   justifyContent: 'space-between',
                                   gap: '6px',
-                                  cursor: 'pointer',
                                   marginBottom: '4px',
                                 }}
                               >
@@ -1198,7 +1228,7 @@ export default function Reportes({
                                         borderRadius: '999px',
                                         background: isDark
                                           ? 'rgba(0,0,0,0.35)'
-                                          : 'rgba(255,255,255,0.7)',
+                                          : 'rgba(255,255,255,0.75)',
                                         color: modePalette.text,
                                       }}
                                     >
@@ -1207,31 +1237,9 @@ export default function Reportes({
                                   )}
                                 </div>
 
-                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                                  <span style={{ fontSize: '10.5px', fontWeight: 700, opacity: 0.78 }}>
-                                    {shortTime}
-                                  </span>
-                                  {isActive && (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setActivePostitId(null);
-                                      }}
-                                      title="Contraer"
-                                      style={{
-                                        background: 'transparent',
-                                        border: 'none',
-                                        color: modePalette.text,
-                                        cursor: 'pointer',
-                                        padding: '1px',
-                                        display: 'inline-flex',
-                                      }}
-                                    >
-                                      <X size={14} />
-                                    </button>
-                                  )}
-                                </div>
+                                <span style={{ fontSize: '10.5px', fontWeight: 700, opacity: 0.78 }}>
+                                  {shortTime}
+                                </span>
                               </div>
 
                               {/* Operador + código corto */}
@@ -1241,7 +1249,7 @@ export default function Reportes({
                                   fontWeight: 700,
                                   opacity: 0.9,
                                   marginBottom: '4px',
-                                  whiteSpace: isActive ? 'normal' : 'nowrap',
+                                  whiteSpace: 'nowrap',
                                   overflow: 'hidden',
                                   textOverflow: 'ellipsis',
                                 }}
@@ -1249,224 +1257,18 @@ export default function Reportes({
                                 {rep.operator_name} • {shortCode}
                               </div>
 
-                              {!isActive ? (
-                                /* Estado Compacto: 1 línea truncada */
-                                <div
-                                  style={{
-                                    fontSize: '11.5px',
-                                    opacity: 0.85,
-                                    whiteSpace: 'nowrap',
-                                    overflow: 'hidden',
-                                    textOverflow: 'ellipsis',
-                                  }}
-                                >
-                                  {rep.operator_comment || 'Sin comentario'}
-                                </div>
-                              ) : (
-                                /* Estado Expandido / En Trabajo */
-                                <div
-                                  onClick={(e) => e.stopPropagation()}
-                                  style={{
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    gap: '8px',
-                                    marginTop: '6px',
-                                    paddingTop: '6px',
-                                    borderTop: `1px dashed ${modePalette.activeBorder}`,
-                                  }}
-                                >
-                                  {/* Campaña + TL */}
-                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', fontSize: '10.5px', fontWeight: 700 }}>
-                                    <span
-                                      style={{
-                                        padding: '1px 6px',
-                                        borderRadius: '4px',
-                                        background: isDark ? 'rgba(0,0,0,0.28)' : 'rgba(255,255,255,0.65)',
-                                      }}
-                                    >
-                                      {rep.campaign}
-                                    </span>
-                                    <span
-                                      style={{
-                                        padding: '1px 6px',
-                                        borderRadius: '4px',
-                                        background: isDark ? 'rgba(0,0,0,0.28)' : 'rgba(255,255,255,0.65)',
-                                      }}
-                                    >
-                                      TL: {rep.team_leader}
-                                    </span>
-                                  </div>
-
-                                  {/* Comentario completo */}
-                                  <div
-                                    style={{
-                                      fontSize: '12px',
-                                      lineHeight: 1.4,
-                                      whiteSpace: 'pre-wrap',
-                                      wordBreak: 'break-word',
-                                      padding: '6px 8px',
-                                      borderRadius: '6px',
-                                      background: isDark ? 'rgba(0,0,0,0.26)' : 'rgba(255,255,255,0.65)',
-                                    }}
-                                  >
-                                    {rep.operator_comment || 'Sin comentario'}
-                                  </div>
-
-                                  {/* Botones rápidos: Excel | Teams | Ver | Audio */}
-                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
-                                    {isManager && (
-                                      <>
-                                        <button
-                                          type="button"
-                                          className="gtl-btn-secondary"
-                                          title="Copiar para Excel de Correcciones (Verificación)"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            openExcelModal(rep, cleanId);
-                                          }}
-                                          style={{
-                                            padding: '4px 7px',
-                                            fontSize: '10.5px',
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            gap: '3px',
-                                            fontWeight: 700,
-                                          }}
-                                        >
-                                          <FileSpreadsheet size={11} />
-                                          <span>Excel</span>
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className="gtl-btn-secondary"
-                                          title="Copiar reporte para grupo de Teams"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            openTeamsModal(rep, cleanId);
-                                          }}
-                                          style={{
-                                            padding: '4px 7px',
-                                            fontSize: '10.5px',
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            gap: '3px',
-                                            fontWeight: 700,
-                                          }}
-                                        >
-                                          <MessageSquare size={11} />
-                                          <span>Teams</span>
-                                        </button>
-                                      </>
-                                    )}
-                                    <a
-                                      href={`https://panel.2wcall.com/order/change/${cleanId}`}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      onClick={(e) => e.stopPropagation()}
-                                      className="gtl-btn-secondary"
-                                      style={{
-                                        padding: '4px 7px',
-                                        fontSize: '10.5px',
-                                        textDecoration: 'none',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: '3px',
-                                        fontWeight: 700,
-                                      }}
-                                    >
-                                      <ExternalLink size={11} />
-                                      <span>Ver</span>
-                                    </a>
-                                    <a
-                                      href={`https://panel.2wcall.com/order/index/view/${cleanId}#call_records`}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      onClick={(e) => e.stopPropagation()}
-                                      className="gtl-btn-secondary"
-                                      style={{
-                                        padding: '4px 7px',
-                                        fontSize: '10.5px',
-                                        textDecoration: 'none',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: '3px',
-                                        fontWeight: 700,
-                                      }}
-                                    >
-                                      <Headphones size={11} />
-                                      <span>Audio</span>
-                                    </a>
-                                  </div>
-
-                                  {/* Controles de respuesta del TL */}
-                                  <select
-                                    className="gtl-select"
-                                    style={{ width: '100%', fontSize: '11.5px', padding: '5px 8px', fontWeight: 700 }}
-                                    value={draft.status}
-                                    onChange={(e) => updateDraft(rep.id, { status: e.target.value })}
-                                  >
-                                    {TL_RESPONSE_STATUSES.map((s) => (
-                                      <option key={s} value={s}>
-                                        {s}
-                                      </option>
-                                    ))}
-                                  </select>
-
-                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                                    {POSTIT_QUICK_CHIPS.map((chip) => (
-                                      <button
-                                        key={chip}
-                                        type="button"
-                                        className="gtl-btn-secondary"
-                                        onClick={() => updateDraft(rep.id, { response: chip })}
-                                        style={{
-                                          padding: '3px 8px',
-                                          fontSize: '10px',
-                                          borderRadius: '999px',
-                                          fontWeight: 700,
-                                        }}
-                                      >
-                                        {chip}
-                                      </button>
-                                    ))}
-                                  </div>
-
-                                  <input
-                                    type="text"
-                                    className="gtl-input"
-                                    style={{ width: '100%', fontSize: '11.5px', padding: '6px 8px' }}
-                                    placeholder="Escribe una respuesta..."
-                                    value={draft.response}
-                                    onChange={(e) => updateDraft(rep.id, { response: e.target.value })}
-                                  />
-
-                                  <button
-                                    type="button"
-                                    className="gtl-btn-primary"
-                                    disabled={savingId === rep.id || isPeeling}
-                                    onClick={(e) => handleSaveResponse(rep, e)}
-                                    style={{
-                                      width: '100%',
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                      gap: '5px',
-                                      padding: '7px 10px',
-                                      fontSize: '12px',
-                                      fontWeight: 800,
-                                    }}
-                                  >
-                                    <Send size={12} />
-                                    <span>
-                                      {savingId === rep.id
-                                        ? 'Guardando...'
-                                        : isPeeling
-                                          ? 'Archivando...'
-                                          : 'Responder y Archivar'}
-                                    </span>
-                                  </button>
-                                </div>
-                              )}
+                              {/* Comentario truncado (1 línea) */}
+                              <div
+                                style={{
+                                  fontSize: '11.5px',
+                                  opacity: 0.85,
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                }}
+                              >
+                                {rep.operator_comment || 'Sin comentario'}
+                              </div>
                             </div>
                           );
                         })
@@ -1479,264 +1281,667 @@ export default function Reportes({
           })()
         )
       ) : (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        {loading ? (
-          <div className="gtl-card" style={{ textAlign: 'center', padding: '28px', color: 'var(--text-secondary)' }}>
-            Cargando reportes desde Supabase...
-          </div>
-        ) : managerVisibleReports.length === 0 ? (
-          <div className="gtl-card" style={{ textAlign: 'center', padding: '28px', color: 'var(--text-secondary)' }}>
-            {managerTab === 'pendientes'
-              ? '¡Excelente! No hay reportes pendientes para este filtro.'
-              : 'No hay reportes respondidos para este filtro.'}
-          </div>
-        ) : (
-          managerVisibleReports.map((rep) => {
-            const st = STATUS_STYLE_MAP[rep.status] || STATUS_STYLE_MAP.PENDIENTE;
-            const draft = getDraft(rep);
-            const cleanId = String(rep.order_id || '').replace(/[^\d]/g, '').trim() || rep.order_id;
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {loading ? (
+            <div className="gtl-card" style={{ textAlign: 'center', padding: '28px', color: 'var(--text-secondary)' }}>
+              Cargando reportes desde Supabase...
+            </div>
+          ) : managerVisibleReports.length === 0 ? (
+            <div className="gtl-card" style={{ textAlign: 'center', padding: '28px', color: 'var(--text-secondary)' }}>
+              {managerTab === 'pendientes'
+                ? '¡Excelente! No hay reportes pendientes para este filtro.'
+                : 'No hay reportes respondidos para este filtro.'}
+            </div>
+          ) : (
+            managerVisibleReports.map((rep) => {
+              const st = STATUS_STYLE_MAP[rep.status] || STATUS_STYLE_MAP.PENDIENTE;
+              const draft = getDraft(rep);
+              const cleanId = String(rep.order_id || '').replace(/[^\d]/g, '').trim() || rep.order_id;
 
-            return (
-              <div key={rep.id} className="gtl-card" style={{ marginBottom: 0 }}>
-                {/* Fila superior: Info + 2wcall */}
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: '10px',
-                    marginBottom: '10px',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                    <span style={{ fontWeight: 800, fontSize: '14px' }}>
-                      {rep.operator_name}
-                    </span>
-                    <span
-                      className="gtl-pill"
-                      style={{ fontFamily: 'monospace', fontSize: '11px' }}
-                    >
-                      {rep.operator_code}
-                    </span>
-                    <span className="gtl-pill" style={{ fontSize: '11px' }}>
-                      {rep.campaign}
-                    </span>
-                    <span
-                      className="gtl-badge"
-                      style={{ background: st.bg, color: st.color, fontSize: '11px' }}
-                    >
-                      {rep.report_type}
-                    </span>
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>
-                      {formatDateTimePE(rep.created_at)}
-                    </span>
-                    <span
-                      style={{
-                        fontFamily: 'monospace',
-                        fontWeight: 800,
-                        fontSize: '13px',
-                        padding: '4px 8px',
-                        borderRadius: '6px',
-                        background: 'var(--bg-elevated)',
-                      }}
-                    >
-                      #{cleanId}
-                    </span>
-                    {isManager && (
-                      <>
-                        <button
-                          type="button"
-                          className="gtl-btn-secondary"
-                          title="Copiar para Excel de Correcciones (Verificación)"
-                          onClick={() => openExcelModal(rep, cleanId)}
-                          style={{
-                            padding: '5px 9px',
-                            fontSize: '11px',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            color: copiedBadge === `excel_${rep.id}` ? '#10B981' : undefined,
-                            borderColor:
-                              copiedBadge === `excel_${rep.id}`
-                                ? 'rgba(16, 185, 129, 0.45)'
-                                : undefined,
-                          }}
-                        >
-                          {copiedBadge === `excel_${rep.id}` ? (
-                            <Check size={12} />
-                          ) : (
-                            <FileSpreadsheet size={12} />
-                          )}
-                          <span>
-                            {copiedBadge === `excel_${rep.id}` ? 'Copiado ✅' : 'Excel'}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          className="gtl-btn-secondary"
-                          title="Copiar reporte para grupo de Teams"
-                          onClick={() => openTeamsModal(rep, cleanId)}
-                          style={{
-                            padding: '5px 9px',
-                            fontSize: '11px',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            color: copiedBadge === `teams_${rep.id}` ? '#10B981' : undefined,
-                            borderColor:
-                              copiedBadge === `teams_${rep.id}`
-                                ? 'rgba(16, 185, 129, 0.45)'
-                                : undefined,
-                          }}
-                        >
-                          {copiedBadge === `teams_${rep.id}` ? (
-                            <Check size={12} />
-                          ) : (
-                            <MessageSquare size={12} />
-                          )}
-                          <span>
-                            {copiedBadge === `teams_${rep.id}` ? 'Copiado ✅' : 'Teams'}
-                          </span>
-                        </button>
-                      </>
-                    )}
-                    <a
-                      href={`https://panel.2wcall.com/order/change/${cleanId}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="gtl-btn-secondary"
-                      style={{
-                        padding: '5px 10px',
-                        fontSize: '11px',
-                        textDecoration: 'none',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                      }}
-                    >
-                      <ExternalLink size={12} />
-                      <span>Ver</span>
-                    </a>
-                    <a
-                      href={`https://panel.2wcall.com/order/index/view/${cleanId}#call_records`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="gtl-btn-secondary"
-                      style={{
-                        padding: '5px 10px',
-                        fontSize: '11px',
-                        textDecoration: 'none',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                      }}
-                    >
-                      <Headphones size={12} />
-                      <span>Audio</span>
-                    </a>
-                  </div>
-                </div>
-
-                {/* Comentario del Operador */}
-                <div
-                  style={{
-                    padding: '8px 12px',
-                    borderRadius: '8px',
-                    background: 'var(--bg-elevated)',
-                    fontSize: '13px',
-                    color: 'var(--text-primary)',
-                    marginBottom: '12px',
-                    lineHeight: 1.45,
-                  }}
-                >
-                  <strong style={{ color: 'var(--text-muted)', fontSize: '11px', textTransform: 'uppercase' }}>
-                    Detalle del asesor ({rep.team_leader}):{' '}
-                  </strong>
-                  {rep.operator_comment || '-'}
-                </div>
-
-                {/* Controles de respuesta rápida */}
-                <div
-                  style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                    gap: '8px',
-                  }}
-                >
-                  <select
-                    className="gtl-select"
-                    style={{ width: 'auto', minWidth: '145px', fontWeight: 700 }}
-                    value={draft.status}
-                    onChange={(e) => updateDraft(rep.id, { status: e.target.value })}
+              return (
+                <div key={rep.id} className="gtl-card" style={{ marginBottom: 0 }}>
+                  {/* Fila superior: Info + 2wcall */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: '10px',
+                      marginBottom: '10px',
+                    }}
                   >
-                    {TL_RESPONSE_STATUSES.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                      <span style={{ fontWeight: 800, fontSize: '14px' }}>
+                        {rep.operator_name}
+                      </span>
+                      <span
+                        className="gtl-pill"
+                        style={{ fontFamily: 'monospace', fontSize: '11px' }}
+                      >
+                        {rep.operator_code}
+                      </span>
+                      <span className="gtl-pill" style={{ fontSize: '11px' }}>
+                        {rep.campaign}
+                      </span>
+                      <span
+                        className="gtl-badge"
+                        style={{ background: st.bg, color: st.color, fontSize: '11px' }}
+                      >
+                        {rep.report_type}
+                      </span>
+                    </div>
 
-                  <input
-                    type="text"
-                    className="gtl-input"
-                    style={{ flex: '1 1 220px' }}
-                    placeholder="Escribe una respuesta o elige un atajo..."
-                    value={draft.response}
-                    onChange={(e) => updateDraft(rep.id, { response: e.target.value })}
-                  />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>
+                        {formatDateTimePE(rep.created_at)}
+                      </span>
+                      <span
+                        style={{
+                          fontFamily: 'monospace',
+                          fontWeight: 800,
+                          fontSize: '13px',
+                          padding: '4px 8px',
+                          borderRadius: '6px',
+                          background: 'var(--bg-elevated)',
+                        }}
+                      >
+                        #{cleanId}
+                      </span>
+                      {isManager && (
+                        <>
+                          <button
+                            type="button"
+                            className="gtl-btn-secondary"
+                            title="Copiar para Excel de Correcciones (Verificación)"
+                            onClick={() => openExcelModal(rep, cleanId)}
+                            style={{
+                              padding: '5px 9px',
+                              fontSize: '11px',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              color: copiedBadge === `excel_${rep.id}` ? '#10B981' : undefined,
+                              borderColor:
+                                copiedBadge === `excel_${rep.id}`
+                                  ? 'rgba(16, 185, 129, 0.45)'
+                                  : undefined,
+                            }}
+                          >
+                            {copiedBadge === `excel_${rep.id}` ? (
+                              <Check size={12} />
+                            ) : (
+                              <FileSpreadsheet size={12} />
+                            )}
+                            <span>
+                              {copiedBadge === `excel_${rep.id}` ? 'Copiado ✅' : 'Excel'}
+                            </span>
+                          </button>
 
-                  <div style={{ display: 'inline-flex', gap: '5px', flexWrap: 'wrap' }}>
-                    {QUICK_CHIPS.map((chip) => (
-                      <button
-                        key={chip}
-                        type="button"
+                          <button
+                            type="button"
+                            className="gtl-btn-secondary"
+                            title="Copiar reporte para grupo de Teams"
+                            onClick={() => openTeamsModal(rep, cleanId)}
+                            style={{
+                              padding: '5px 9px',
+                              fontSize: '11px',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              color: copiedBadge === `teams_${rep.id}` ? '#10B981' : undefined,
+                              borderColor:
+                                copiedBadge === `teams_${rep.id}`
+                                  ? 'rgba(16, 185, 129, 0.45)'
+                                  : undefined,
+                            }}
+                          >
+                            {copiedBadge === `teams_${rep.id}` ? (
+                              <Check size={12} />
+                            ) : (
+                              <MessageSquare size={12} />
+                            )}
+                            <span>
+                              {copiedBadge === `teams_${rep.id}` ? 'Copiado ✅' : 'Teams'}
+                            </span>
+                          </button>
+                        </>
+                      )}
+                      <a
+                        href={`https://panel.2wcall.com/order/change/${cleanId}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
                         className="gtl-btn-secondary"
                         style={{
                           padding: '5px 10px',
                           fontSize: '11px',
-                          borderRadius: '999px',
+                          textDecoration: 'none',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
                         }}
+                      >
+                        <ExternalLink size={12} />
+                        <span>Ver</span>
+                      </a>
+                      <a
+                        href={`https://panel.2wcall.com/order/index/view/${cleanId}#call_records`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="gtl-btn-secondary"
+                        style={{
+                          padding: '5px 10px',
+                          fontSize: '11px',
+                          textDecoration: 'none',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                        }}
+                      >
+                        <Headphones size={12} />
+                        <span>Audio</span>
+                      </a>
+                    </div>
+                  </div>
+
+                  {/* Comentario del Operador */}
+                  <div
+                    style={{
+                      padding: '8px 12px',
+                      borderRadius: '8px',
+                      background: 'var(--bg-elevated)',
+                      fontSize: '13px',
+                      color: 'var(--text-primary)',
+                      marginBottom: '12px',
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    <strong style={{ color: 'var(--text-muted)', fontSize: '11px', textTransform: 'uppercase' }}>
+                      Detalle del asesor ({rep.team_leader}):{' '}
+                    </strong>
+                    {rep.operator_comment || '-'}
+                  </div>
+
+                  {/* Controles de respuesta rápida */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      gap: '8px',
+                    }}
+                  >
+                    <select
+                      className="gtl-select"
+                      style={{ width: 'auto', minWidth: '145px', fontWeight: 700 }}
+                      value={draft.status}
+                      onChange={(e) => updateDraft(rep.id, { status: e.target.value })}
+                    >
+                      {TL_RESPONSE_STATUSES.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </select>
+
+                    <input
+                      type="text"
+                      className="gtl-input"
+                      style={{ flex: '1 1 220px' }}
+                      placeholder="Escribe una respuesta o elige un atajo..."
+                      value={draft.response}
+                      onChange={(e) => updateDraft(rep.id, { response: e.target.value })}
+                    />
+
+                    <div style={{ display: 'inline-flex', gap: '5px', flexWrap: 'wrap' }}>
+                      {QUICK_CHIPS.map((chip) => (
+                        <button
+                          key={chip}
+                          type="button"
+                          className="gtl-btn-secondary"
+                          style={{
+                            padding: '5px 10px',
+                            fontSize: '11px',
+                            borderRadius: '999px',
+                          }}
+                          onClick={() => updateDraft(rep.id, { response: chip })}
+                        >
+                          {chip}
+                        </button>
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      className="gtl-btn-primary"
+                      disabled={savingId === rep.id}
+                      onClick={(e) => handleSaveResponse(rep, e)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        padding: '8px 14px',
+                      }}
+                    >
+                      <Send size={13} />
+                      <span>{savingId === rep.id ? 'Enviando...' : 'Guardar'}</span>
+                    </button>
+                  </div>
+
+                  {rep.status !== 'PENDIENTE' && rep.responded_by && (
+                    <div style={{ marginTop: '8px', fontSize: '11px', color: 'var(--text-muted)' }}>
+                      Última respuesta por <strong>{rep.responded_by}</strong> • {formatDateTimePE(rep.responded_at)}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* MODAL DE ENFOQUE ESTILO POST-IT (Pendientes) */}
+      {isManager && managerTab === 'pendientes' && activePostitReport && (() => {
+        const rep = activePostitReport;
+        const typeKey = String(rep.report_type || '').trim().toUpperCase();
+        const themeDef = POSTIT_THEMES[typeKey] || POSTIT_THEMES.OTROS;
+        const modePalette = isDark ? themeDef.dark : themeDef.light;
+        const draft = getDraft(rep);
+        const cleanId =
+          String(rep.order_id || '').replace(/[^\d]/g, '').trim() || rep.order_id;
+        const shortTime = formatShortTimePE(rep.created_at);
+        const isSavingThis = savingId === rep.id;
+
+        return (
+          <div
+            onClick={() => setActivePostitId(null)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 1000,
+              background: 'rgba(2, 6, 23, 0.62)',
+              backdropFilter: 'blur(4px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '16px',
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: '92vw',
+                maxWidth: '560px',
+                borderRadius: '16px',
+                background: isDark ? '#0f172a' : modePalette.bg,
+                border: `2px solid ${modePalette.activeBorder}`,
+                borderTop: `8px solid ${themeDef.bar}`,
+                boxShadow: '0 26px 60px rgba(0, 0, 0, 0.38)',
+                color: isDark ? '#f8fafc' : modePalette.text,
+                overflow: 'hidden',
+                maxHeight: '92vh',
+                display: 'flex',
+                flexDirection: 'column',
+              }}
+            >
+              {/* 1. Cabecera */}
+              <div
+                style={{
+                  padding: '16px 20px 12px',
+                  background: isDark ? modePalette.activeBg : modePalette.bg,
+                  borderBottom: `1px solid ${modePalette.border}`,
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '10px',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <span
+                      style={{
+                        fontSize: '10.5px',
+                        fontWeight: 900,
+                        letterSpacing: '0.04em',
+                        textTransform: 'uppercase',
+                        padding: '3px 9px',
+                        borderRadius: '999px',
+                        background: themeDef.bar,
+                        color: '#ffffff',
+                      }}
+                    >
+                      {rep.report_type || 'OTROS'}
+                    </span>
+                    <span
+                      style={{
+                        fontFamily: 'monospace',
+                        fontSize: '20px',
+                        fontWeight: 900,
+                      }}
+                    >
+                      #{cleanId}
+                    </span>
+                    <span style={{ fontSize: '12px', fontWeight: 700, opacity: 0.8 }}>
+                      {shortTime}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setActivePostitId(null)}
+                    title="Cerrar (Esc)"
+                    style={{
+                      background: isDark ? 'rgba(0,0,0,0.28)' : 'rgba(255,255,255,0.65)',
+                      border: `1px solid ${modePalette.border}`,
+                      color: isDark ? '#f8fafc' : modePalette.text,
+                      borderRadius: '8px',
+                      width: '30px',
+                      height: '30px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '8px',
+                    marginTop: '8px',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                  }}
+                >
+                  <span>{rep.operator_name}</span>
+                  <span
+                    style={{
+                      fontFamily: 'monospace',
+                      fontSize: '11px',
+                      padding: '2px 7px',
+                      borderRadius: '6px',
+                      background: isDark ? 'rgba(0,0,0,0.32)' : 'rgba(255,255,255,0.72)',
+                    }}
+                  >
+                    {rep.operator_code}
+                  </span>
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      padding: '2px 7px',
+                      borderRadius: '6px',
+                      background: isDark ? 'rgba(0,0,0,0.32)' : 'rgba(255,255,255,0.72)',
+                    }}
+                  >
+                    {rep.campaign}
+                  </span>
+                  <span style={{ fontSize: '11.5px', opacity: 0.85 }}>
+                    TL: {rep.team_leader}
+                  </span>
+                </div>
+              </div>
+
+              {/* Cuerpo del modal con scroll suave si es muy alto */}
+              <div
+                style={{
+                  padding: '16px 20px 18px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '14px',
+                  overflowY: 'auto',
+                }}
+              >
+                {/* 2. Comentario completo del operador */}
+                <div
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: '10px',
+                    background: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.82)',
+                    border: `1px solid ${isDark ? 'rgba(255,255,255,0.14)' : modePalette.border}`,
+                    fontSize: '14px',
+                    lineHeight: 1.5,
+                    color: isDark ? '#f8fafc' : '#0f172a',
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                    maxHeight: '160px',
+                    overflowY: 'auto',
+                  }}
+                >
+                  {rep.operator_comment || 'Sin comentario'}
+                </div>
+
+                {/* 3. Barra de herramientas: Excel | Teams | Ver | Audio */}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                  <button
+                    type="button"
+                    className="gtl-btn-secondary"
+                    title="Copiar para Excel de Correcciones (Verificación)"
+                    onClick={() => openExcelModal(rep, cleanId)}
+                    style={{
+                      padding: '8px 14px',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <FileSpreadsheet size={14} />
+                    <span>Excel</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="gtl-btn-secondary"
+                    title="Copiar reporte para grupo de Teams"
+                    onClick={() => openTeamsModal(rep, cleanId)}
+                    style={{
+                      padding: '8px 14px',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <MessageSquare size={14} />
+                    <span>Teams</span>
+                  </button>
+                  <a
+                    href={`https://panel.2wcall.com/order/change/${cleanId}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="gtl-btn-secondary"
+                    style={{
+                      padding: '8px 14px',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      textDecoration: 'none',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <ExternalLink size={14} />
+                    <span>Ver</span>
+                  </a>
+                  <a
+                    href={`https://panel.2wcall.com/order/index/view/${cleanId}#call_records`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="gtl-btn-secondary"
+                    style={{
+                      padding: '8px 14px',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      textDecoration: 'none',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <Headphones size={14} />
+                    <span>Audio</span>
+                  </a>
+                </div>
+
+                {/* 4. Selector de Estado en 1 clic (2x2) */}
+                <div>
+                  <div
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: 800,
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.04em',
+                      opacity: 0.78,
+                      marginBottom: '6px',
+                    }}
+                  >
+                    Estado de resolución
+                  </div>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(2, 1fr)',
+                      gap: '8px',
+                    }}
+                  >
+                    {TL_RESPONSE_STATUSES.map((statusOption) => {
+                      const isSelected = draft.status === statusOption;
+                      const stTheme = STATUS_BUTTON_THEMES[statusOption];
+                      return (
+                        <button
+                          key={statusOption}
+                          type="button"
+                          onClick={() => updateDraft(rep.id, { status: statusOption })}
+                          style={{
+                            padding: '10px 12px',
+                            borderRadius: '10px',
+                            fontSize: '13px',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '6px',
+                            transition: 'all 0.14s ease',
+                            background: isSelected
+                              ? stTheme.activeBg
+                              : isDark
+                                ? 'rgba(255,255,255,0.06)'
+                                : 'rgba(255,255,255,0.75)',
+                            color: isSelected
+                              ? '#ffffff'
+                              : isDark
+                                ? stTheme.darkAccent
+                                : stTheme.accent,
+                            border: `2px solid ${isSelected
+                              ? stTheme.activeBorder
+                              : isDark
+                                ? 'rgba(255,255,255,0.16)'
+                                : 'rgba(15,23,42,0.14)'
+                              }`,
+                            boxShadow: isSelected
+                              ? '0 4px 12px rgba(0,0,0,0.2)'
+                              : 'none',
+                          }}
+                        >
+                          {isSelected && <Check size={14} strokeWidth={3} />}
+                          <span>{statusOption}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 5. Zona de Respuesta */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                    {POSTIT_QUICK_CHIPS.map((chip) => (
+                      <button
+                        key={chip}
+                        type="button"
+                        className="gtl-btn-secondary"
                         onClick={() => updateDraft(rep.id, { response: chip })}
+                        style={{
+                          padding: '5px 11px',
+                          fontSize: '11.5px',
+                          borderRadius: '999px',
+                          fontWeight: 700,
+                        }}
                       >
                         {chip}
                       </button>
                     ))}
                   </div>
 
+                  <textarea
+                    rows={2}
+                    autoFocus
+                    className="gtl-input"
+                    placeholder="Escribe la respuesta para el operador..."
+                    value={draft.response}
+                    onChange={(e) => updateDraft(rep.id, { response: e.target.value })}
+                    onKeyDown={(e) => {
+                      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !isSavingThis) {
+                        e.preventDefault();
+                        handleSaveResponse(rep, e);
+                      }
+                    }}
+                    style={{
+                      width: '100%',
+                      fontSize: '13.5px',
+                      lineHeight: 1.45,
+                      padding: '10px 12px',
+                      resize: 'vertical',
+                    }}
+                  />
+                </div>
+
+                {/* 6. Botón principal Responder y Archivar */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                   <button
                     type="button"
                     className="gtl-btn-primary"
-                    disabled={savingId === rep.id}
+                    disabled={isSavingThis}
                     onClick={(e) => handleSaveResponse(rep, e)}
                     style={{
+                      width: '100%',
+                      height: '42px',
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: '5px',
-                      padding: '8px 14px',
+                      justifyContent: 'center',
+                      gap: '8px',
+                      fontSize: '13.5px',
+                      fontWeight: 800,
                     }}
                   >
-                    <Send size={13} />
-                    <span>{savingId === rep.id ? 'Enviando...' : 'Guardar'}</span>
+                    <Send size={15} />
+                    <span>{isSavingThis ? 'Guardando...' : 'Responder y Archivar'}</span>
                   </button>
-                </div>
-
-                {rep.status !== 'PENDIENTE' && rep.responded_by && (
-                  <div style={{ marginTop: '8px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                    Última respuesta por <strong>{rep.responded_by}</strong> • {formatDateTimePE(rep.responded_at)}
+                  <div
+                    style={{
+                      textAlign: 'center',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      opacity: 0.65,
+                    }}
+                  >
+                    Atajo: Ctrl + Enter para archivar • Esc para cerrar
                   </div>
-                )}
+                </div>
               </div>
-            );
-          })
-        )}
-      </div>
-      )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* MINI-MODAL EXCEL (CORRECCIONES VERIFICACIÓN) */}
       {isManager && excelModalData && (
